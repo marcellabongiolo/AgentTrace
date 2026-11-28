@@ -1,3 +1,5 @@
+import asyncio
+
 import pytest
 
 from agenttrace import AgentTrace
@@ -23,13 +25,12 @@ def test_demo_diagnostics():
     assert report["clusters"][0]["count"] == 1
 
 
-@pytest.mark.asyncio
-async def test_async_task_identity():
+def test_async_task_identity():
     tracer = AgentTrace(auto_export=False)
 
     @tracer.trace_agent("async", task_id="example")
     async def execute():
         return 1
 
-    assert await execute() == 1
+    assert asyncio.run(execute()) == 1
     assert tracer.last_trace.metadata["task_id"] == "example"
