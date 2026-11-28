@@ -120,7 +120,7 @@ class AgentTrace:
 
         return True
 
-    def trace_agent(self, name: str) -> Callable[[F], F]:
+    def trace_agent(self, name: str, *, task_id: str | None = None) -> Callable[[F], F]:
         """Decorator that records one trace around a sync or async function."""
 
         def decorator(func: F) -> F:
@@ -129,6 +129,8 @@ class AgentTrace:
                 @wraps(func)
                 async def async_wrapper(*args: Any, **kwargs: Any) -> Any:
                     trace, token = self._begin_trace(name)
+                    if task_id is not None:
+                        trace.metadata["task_id"] = task_id
                     error: BaseException | None = None
                     try:
                         return await func(*args, **kwargs)
@@ -143,6 +145,8 @@ class AgentTrace:
             @wraps(func)
             def sync_wrapper(*args: Any, **kwargs: Any) -> Any:
                 trace, token = self._begin_trace(name)
+                if task_id is not None:
+                    trace.metadata["task_id"] = task_id
                 error: BaseException | None = None
                 try:
                     return func(*args, **kwargs)
