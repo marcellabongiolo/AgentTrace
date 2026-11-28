@@ -7,6 +7,7 @@ export const getServerSideProps: GetServerSideProps = async ({ req, res }) => {
 };
 import React, { useEffect, useRef, useState } from "react";
 import TraceTree from "../components/TraceTree";
+import DiagnosticsPanel from "../components/DiagnosticsPanel";
 import { isCurrentRequest } from "../lib/request-order";
 import { filterTraces, traceHealth, TraceStatusFilter } from "../lib/monitoring";
 import {
@@ -178,6 +179,7 @@ export default function DashboardPage() {
           {metric("Avg duration", `${(stats.avg_duration * 1000).toFixed(1)} ms`)}
         </section>
 
+        <DiagnosticsPanel traceId={selected?.trace_id} />
         <section aria-label="Trace monitoring controls" style={{ display: "flex", gap: 10, flexWrap: "wrap", marginBottom: 20 }}>
           <input aria-label="Search traces" placeholder="Search by agent name or trace ID" value={search}
             onChange={(event) => setSearch(event.target.value)}
