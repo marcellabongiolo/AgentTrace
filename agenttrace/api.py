@@ -8,6 +8,7 @@ from typing import Annotated
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, status
 from fastapi.middleware.cors import CORSMiddleware
 
+from .diagnostic_report import diagnostic_report
 from .schemas import TracePayload
 from .storage import TraceStore
 
@@ -100,6 +101,19 @@ def create_app(
     )
     def stats() -> dict:
         return app.state.store.stats()
+
+    @app.get(
+        "/api/v1/diagnostics",
+        dependencies=[Depends(require_api_key)],
+    )
+    def diagnostics(limit: Annotated[int, Query(ge=1, le=200)] = 50) -> dict:
+        summaries = app.state.store.list_traces(limit=limit)
+        payloads = []
+        for summary in summaries:
+            payload = app.state.store.get_trace(summary["trace_id"])
+            if payload is not None:
+                payloads.append(payload)
+        return diagnostic_report(payloads)
 
     return app
 
