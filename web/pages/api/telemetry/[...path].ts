@@ -8,6 +8,7 @@ export function resolveTelemetryPath(query: NextApiRequest["query"]): string | n
   const parts = query.path;
   if (!Array.isArray(parts)) return null;
   if (parts.length === 1 && parts[0] === "traces") return "/api/v1/traces";
+  if (parts.length === 1 && parts[0] === "diagnostics") return "/api/v1/diagnostics";
   if (parts.length === 1 && parts[0] === "stats") return "/api/v1/stats";
   if (parts.length === 2 && parts[0] === "traces") {
     const id = parts[1];
