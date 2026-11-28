@@ -19,7 +19,8 @@ The project records **application-provided events, tool calls, metrics and error
 | Instrumentation | Python decorators, nested spans, events, metrics and errors |
 | Backend | FastAPI ingestion/query endpoints and SQLite persistence |
 | Frontend | Next.js trace search, status filters, selection, refresh and span details |
-| Reliability | Request-order guards for overlapping dashboard operations |
+| Reliability | Request-order guards and explicit retry/timeout diagnostics |
+| Failure diagnostics | First divergence, tool/context evidence, baseline comparison and failure clustering |
 | Security | Dashboard login, revocable sessions and server-side read-only telemetry proxy |
 | Quality | Python tests, React interaction tests, lint, typecheck and Docker CI |
 
@@ -64,7 +65,10 @@ Export `AGENTTRACE_API_KEY` in the demo terminal using the same key as `.env` (C
 
 Open [the local dashboard](http://localhost:3000), sign in and click **Refresh data**.
 The sample includes successful executions, nested spans, tool-call events,
-metrics and an intentionally failed execution.
+metrics and an intentionally failed execution. Select the failed trace and click
+**Analyze recent traces** to inspect diagnostic evidence and baseline comparison.
+See the [failure diagnostics guide](docs/failure-diagnostics.md) for the event
+contract, reproducible scenario and limitations.
 
 For an offline, no-export run, omit `--export`. See the
 [architecture and demo guide](docs/architecture-and-demo.md) for details,
@@ -189,6 +193,7 @@ Useful environment variables are documented in `.env.example`.
 | GET | `/api/v1/traces` | List recent trace summaries |
 | GET | `/api/v1/traces/{trace_id}` | Retrieve a full trace |
 | GET | `/api/v1/stats` | Aggregate trace statistics |
+| GET | `/api/v1/diagnostics` | Diagnostic report over recent traces (limit 1–200) |
 
 If `AGENTTRACE_API_KEY` is set on the API, telemetry routes require:
 
