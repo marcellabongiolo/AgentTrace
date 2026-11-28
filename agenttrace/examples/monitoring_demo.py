@@ -13,6 +13,7 @@ and outputs are deterministic fixtures, not actual LLM inference.
 from __future__ import annotations
 
 import argparse
+import hashlib
 
 from agenttrace import AgentTrace
 
@@ -26,7 +27,10 @@ DOCUMENTS = (
 def run_demo(tracer: AgentTrace, query: str, fail: bool = False) -> str:
     """Run a deterministic workflow with nested spans and an optional failure."""
 
-    @tracer.trace_agent("Document Research Agent")
+    @tracer.trace_agent(
+        "Document Research Agent",
+        task_id="demo-" + hashlib.sha256(query.encode()).hexdigest(),
+    )
     def research() -> str:
         with tracer.span("retrieve_documents") as retrieve:
             retrieve.log_event("tool_call", "Local document search", source="demo_fixture")
@@ -43,6 +47,10 @@ def run_demo(tracer: AgentTrace, query: str, fail: bool = False) -> str:
 
         with tracer.span("prepare_summary") as summary:
             if fail:
+                summary.log_event("tool_call", "Simulated tool timeout", outcome="timeout")
+                summary.log_event("retry", "Simulated retry")
+                summary.log_event("context", "Simulated truncated context", truncated=True)
+                summary.log_event("retrieval", "Simulated mismatch", matches_expected_document=False)
                 raise ValueError("Simulated summarization failure")
             summary.log_event("decision", "Application selects the first matching document")
             summary.set_metric("output_characters", len(matches[0]) if matches else 0)
