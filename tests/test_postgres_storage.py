@@ -56,15 +56,17 @@ def test_postgres_schema_migrations_are_recorded():
                     "organization_memberships",
                     "projects",
                     "project_keys",
+                    "user_sessions",
                 ],),
             ).fetchall()
-        assert [row["version"] for row in versions] >= [1, 2]
+        assert [row["version"] for row in versions] >= [1, 2, 3]
         assert {row["table_name"] for row in tenant_tables} == {
             "organizations",
             "users",
             "organization_memberships",
             "projects",
             "project_keys",
+            "user_sessions",
         }
     finally:
         store.close()
@@ -105,5 +107,50 @@ def test_postgres_tenant_repository_scopes_project_listing():
                 (organization_id,),
             )
             connection.execute("DELETE FROM organizations WHERE id = %s", (organization_id,))
+            connection.execute("DELETE FROM users WHERE id = %s", (user_id,))
+        store.close()
+
+
+@pytest.mark.skipif(not POSTGRES_URL, reason="AGENTTRACE_TEST_POSTGRES_URL is not configured")
+def test_postgres_user_sessions_are_hashed_expiring_and_revocable():
+    from datetime import datetime, timedelta, timezone
+    from uuid import uuid4
+
+    from agenttrace.tenant_auth import TenantAuthService, hash_password
+    from agenttrace.tenant_repository import PostgresTenantRepository
+
+    store = PostgresTraceStore(POSTGRES_URL)
+    repository = PostgresTenantRepository(store)
+    user_id = uuid4()
+    email = f"{uuid4().hex}@example.test"
+    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    try:
+        user = repository.create_user(
+            email,
+            password_hash=hash_password("correct horse battery staple"),
+            user_id=str(user_id),
+        )
+        with store.pool.connection() as connection:
+            connection.execute(
+                "UPDATE users SET status = 'active' WHERE id = %s", (user_id,)
+            )
+        service = TenantAuthService(repository)
+        safe_user, token = service.authenticate(
+            email, "correct horse battery staple", now=now
+        )
+        assert safe_user["id"] == user["id"]
+        assert service.resolve_session(token, now=now + timedelta(minutes=1))
+        with store.pool.connection() as connection:
+            stored = connection.execute(
+                "SELECT token_hash FROM user_sessions WHERE user_id = %s",
+                (user_id,),
+            ).fetchone()
+        assert stored is not None
+        assert stored["token_hash"] != token
+
+        service.revoke_session(token, now=now + timedelta(minutes=2))
+        assert service.resolve_session(token, now=now + timedelta(minutes=3)) is None
+    finally:
+        with store.pool.connection() as connection:
             connection.execute("DELETE FROM users WHERE id = %s", (user_id,))
         store.close()
