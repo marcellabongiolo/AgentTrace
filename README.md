@@ -21,7 +21,7 @@ The project records **application-provided events, tool calls, metrics and error
 | Frontend | Next.js trace search, status filters, selection, refresh and span details |
 | Reliability | Request-order guards and explicit retry/timeout diagnostics |
 | Failure diagnostics | First divergence, tool/context evidence, baseline comparison and failure clustering |
-| Security | Dashboard login, revocable sessions, server-side read-only telemetry proxy, and an evolving tenant identity/RBAC foundation |
+| Security | Legacy local dashboard login, persistent individual user sessions, organization membership overview, server-side read-only telemetry proxy, and an evolving tenant identity/RBAC foundation |
 | Quality | Python tests, React interaction tests, lint, typecheck and Docker CI |
 
 **Suggested portfolio demo:** Start the local stack, generate three sample executions, search for an agent, filter by status, open a trace and inspect its nested spans. The demo uses synthetic telemetry and does not need an AI provider key.
@@ -36,6 +36,7 @@ The project records **application-provided events, tool calls, metrics and error
 - Trace list, detail and aggregate statistics endpoints.
 - Optional bearer API-key protection.
 - Next.js + TypeScript dashboard connected to the live API.
+- Individual user login through the backend session API, with an HttpOnly cookie and an account page listing active organization memberships.
 - Trace/span tree with events, metrics, status and latency.
 - Python unit, API, persistence and end-to-end integration tests.
 - Vitest tests for dashboard filtering, request ordering and React interactions (search, selection, refresh and errors).
@@ -136,7 +137,7 @@ uvicorn agenttrace.api:app --reload
 
 ### Dashboard
 
-Configure `AGENTTRACE_DASHBOARD_PASSWORD`, `AGENTTRACE_SESSION_SECRET` and `AGENTTRACE_DASHBOARD_ORIGIN` in `web/.env.local` (see the security guide). In another terminal:
+Configure `AGENTTRACE_DASHBOARD_PASSWORD`, `AGENTTRACE_SESSION_SECRET`, `AGENTTRACE_DASHBOARD_ORIGIN` and `AGENTTRACE_INTERNAL_API_URL` in `web/.env.local` (see the security guide). The individual user login uses the backend auth API; accounts must already be activated by an operator. In another terminal:
 
 ```bash
 cd web
@@ -144,10 +145,10 @@ npm ci
 npm run dev
 ```
 
-The browser calls the Next.js same-origin read-only telemetry proxy. For
+The browser calls the Next.js same-origin read-only telemetry proxy. The Next.js server also calls the backend auth API to establish and validate persistent user sessions. For
 local development outside Docker, configure the Next.js server with
-`AGENTTRACE_INTERNAL_API_URL=http://localhost:8000`. Inside Docker the
-proxy uses `http://api:8000` by default. If the API requires a key, set
+`AGENTTRACE_INTERNAL_API_URL=http://localhost:8000`. Inside Docker it defaults to
+`http://api:8000`. If the API requires a key, set
 `AGENTTRACE_API_KEY` in the server environment (never `NEXT_PUBLIC_*`).
 
 ## Instrument an agent
@@ -204,7 +205,7 @@ If `AGENTTRACE_API_KEY` is set on the API, telemetry routes require:
 Authorization: Bearer <key>
 ```
 
-The health endpoint remains public. User-auth endpoints are an internal foundation: login returns a session token for a trusted server-side client to store in an HttpOnly, Secure, SameSite cookie. Send it as `X-AgentTrace-Session` to `/api/v1/auth/me` and `/api/v1/auth/logout`. The Next.js dashboard is not integrated with these endpoints yet; keep the API private and do not enable public onboarding.
+The health endpoint remains public. The Next.js user-login route exchanges credentials with `/api/v1/auth/login` server-to-server and stores the opaque session token in an HttpOnly, SameSite=Lax cookie (Secure on HTTPS). The token is never returned to browser JavaScript. `/account` resolves the session through `/api/v1/auth/me` and lists active memberships; logout revokes it through `/api/v1/auth/logout`. This is identity and membership visibility only: telemetry routes remain on the legacy shared-password session and are not yet organization-scoped. Keep the API private and do not enable public onboarding.
 
 ## OpenAI and Anthropic usage (preview)
 
@@ -269,7 +270,7 @@ This repository is designed as a strong local/self-hosted MVP, not a multi-tenan
 
 - API-key authentication is optional and intentionally simple.
 - SQLite is appropriate for the local MVP; a production deployment would normally use a server database.
-- The browser dashboard does not receive API secrets; its Next.js server proxies read-only telemetry requests. Dashboard routes still use the legacy shared-password session. The new user-session and RBAC primitives are not yet wired into the dashboard or API; see the [user authentication foundation](docs/user-auth-foundation.md). Public hosting additionally requires HTTPS, gateway rate limits and a private upstream API (see the security guide).
+- The browser dashboard does not receive API secrets; its Next.js server proxies read-only telemetry requests. Individual user login now uses persistent backend sessions and the account page lists active organization memberships. Telemetry routes still use the legacy shared-password session and are not tenant-scoped; see the [user authentication foundation](docs/user-auth-foundation.md). Public hosting additionally requires HTTPS, gateway rate limits and a private upstream API (see the security guide).
 - OpenAI and Anthropic token-usage instrumentation is available as an explicit preview adapter; streaming and automatic framework instrumentation are not supported.
 - Prompt replay, distributed tracing backends, retention policies and automated guardrails are future extensions rather than implemented features.
 
