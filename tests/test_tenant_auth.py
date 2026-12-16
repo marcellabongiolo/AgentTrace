@@ -61,7 +61,7 @@ def test_authentication_creates_persistent_revocable_session(auth_context):
         "id": user["id"],
         "email_normalized": user["email_normalized"],
     }
-    assert token not in str(repository.get_session_user)
+    assert "password_hash" not in safe_user
     assert service.resolve_session(token, now=now + timedelta(minutes=1)) == safe_user
 
     connection = store._connect()
