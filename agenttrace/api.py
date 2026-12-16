@@ -6,11 +6,19 @@ from typing import Annotated
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, status
 from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
 
 from .diagnostic_report import diagnostic_report
 from .redaction import TelemetryRedactor
 from .schemas import TracePayload
 from .storage import TraceStore
+from .tenant_auth import AuthenticationError, TenantAuthService
+from .tenant_repository import SQLiteTenantRepository
+
+
+class LoginPayload(BaseModel):
+    email: str = Field(min_length=3, max_length=320)
+    password: str = Field(min_length=1, max_length=1024)
 
 
 def _create_store(database_url: str | None, database_path: str | Path | None):
@@ -95,6 +103,13 @@ def create_app(
 
     configured_database_url = database_url or os.getenv("AGENTTRACE_DATABASE_URL")
     app.state.store = _create_store(configured_database_url, database_path)
+    if hasattr(app.state.store, "pool"):
+        from .tenant_repository import PostgresTenantRepository
+
+        app.state.tenant_repository = PostgresTenantRepository(app.state.store)
+    else:
+        app.state.tenant_repository = SQLiteTenantRepository(app.state.store)
+    app.state.tenant_auth = TenantAuthService(app.state.tenant_repository)
     if callable(getattr(app.state.store, "close", None)):
         app.add_event_handler("shutdown", app.state.store.close)
 
@@ -111,7 +126,7 @@ def create_app(
         allow_origins=origins,
         allow_credentials=False,
         allow_methods=["GET", "POST", "OPTIONS"],
-        allow_headers=["Authorization", "Content-Type"],
+        allow_headers=["Authorization", "Content-Type", "X-AgentTrace-Session"],
     )
 
     def require_project(
@@ -135,11 +150,48 @@ def create_app(
             detail="Invalid or missing API key",
         )
 
+    def require_user(
+        session_token: Annotated[str | None, Header(alias="X-AgentTrace-Session")] = None,
+    ) -> dict:
+        user = app.state.tenant_auth.resolve_session(session_token)
+        if user is None:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Valid user session required",
+            )
+        return user
+
     Project = Annotated[str, Depends(require_project)]
+    User = Annotated[dict, Depends(require_user)]
 
     @app.get("/health")
     def health() -> dict[str, str]:
         return {"status": "ok"}
+
+    @app.post("/api/v1/auth/login")
+    def login(payload: LoginPayload) -> dict:
+        try:
+            user, session_token = app.state.tenant_auth.authenticate(
+                payload.email, payload.password
+            )
+        except AuthenticationError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid email or password",
+            ) from exc
+        return {"user": user, "session_token": session_token}
+
+    @app.get("/api/v1/auth/me")
+    def current_user(user: User) -> dict:
+        organizations = app.state.tenant_repository.list_user_organizations(user["id"])
+        return {"user": user, "organizations": organizations}
+
+    @app.post("/api/v1/auth/logout")
+    def logout(
+        session_token: Annotated[str | None, Header(alias="X-AgentTrace-Session")] = None,
+    ) -> dict[str, bool]:
+        app.state.tenant_auth.revoke_session(session_token)
+        return {"ok": True}
 
     @app.post("/api/v1/traces", status_code=status.HTTP_201_CREATED)
     def ingest_trace(trace: TracePayload, project: Project) -> dict[str, str]:
