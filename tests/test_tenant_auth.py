@@ -88,10 +88,14 @@ def test_authentication_rejects_pending_users_and_bad_passwords(auth_context):
 
     with pytest.raises(AuthenticationError):
         service.authenticate(user["email_normalized"], "correct horse battery staple")
-    with store._connect() as connection:
-        connection.execute(
-            "UPDATE users SET status = 'active' WHERE id = ?", (user["id"],)
-        )
+    connection = store._connect()
+    try:
+        with connection:
+            connection.execute(
+                "UPDATE users SET status = 'active' WHERE id = ?", (user["id"],)
+            )
+    finally:
+        connection.close()
     with pytest.raises(AuthenticationError):
         service.authenticate(user["email_normalized"], "incorrect password")
 
