@@ -2,7 +2,7 @@
 
 ## Status
 
-This is an internal implementation foundation, not an enabled customer login or hosted SaaS release. It includes backend authentication endpoints, but the Next.js dashboard still uses the legacy shared-password session and is not yet connected to user accounts.
+This is an internal implementation foundation, not a hosted SaaS release. The Next.js login page now supports persistent individual user authentication through the backend API and sets an HttpOnly browser cookie. The account page displays the signed-in identity and active organization memberships. The legacy shared-password login remains available for the original local telemetry dashboard.
 
 ## Included
 
@@ -13,6 +13,8 @@ This is an internal implementation foundation, not an enabled customer login or 
 - Authentication rejects users unless their account status is `active`.
 - Backend endpoints for login, current-user/organization lookup, and logout.
 - Organization lookup returns only active memberships in active organizations.
+- Next.js server-side login exchanges credentials with the backend and stores the returned opaque token in an HttpOnly, SameSite=Lax cookie (Secure on HTTPS).
+- `/account` resolves the backend session on the server and displays active organization memberships; logout revokes the backend session.
 - A server-side role policy for `owner`, `admin`, `member`, and `viewer`.
 
 ## Backend API contract
@@ -23,19 +25,20 @@ This is an internal implementation foundation, not an enabled customer login or 
 | GET | `/api/v1/auth/me` | Resolve the session and list active organization memberships |
 | POST | `/api/v1/auth/logout` | Revoke the supplied session |
 
-The login response contains the raw session token exactly once. Send it to the other endpoints in the `X-AgentTrace-Session` header. Auth responses use `Cache-Control: no-store`. A future browser integration must call these endpoints from the Next.js server, put the token in an HttpOnly, Secure, SameSite cookie, and never expose it to browser JavaScript, local storage, or client-side API responses.
+The login response contains the raw session token exactly once. Send it to the other endpoints in the `X-AgentTrace-Session` header. Auth responses use `Cache-Control: no-store`. The Next.js server calls these endpoints and stores the token in the `agenttrace_user_session` HttpOnly cookie. It never exposes the token to browser JavaScript, local storage, or client-side API responses. The cookie is SameSite=Lax and Secure when the configured dashboard origin uses HTTPS.
 
 The API must remain on a private upstream network behind the dashboard/server boundary or an appropriately configured gateway. The login endpoint does not yet provide distributed rate limiting. Do not expose it as a public customer login surface.
 
 ## Deliberate boundaries
 
 - Account activation remains an operator-controlled prerequisite until verified invitations, email verification, and account recovery are implemented.
-- There is no public signup, password-reset flow, invitation lifecycle, audit trail, or dashboard account-management UI.
-- Existing Next.js dashboard login still uses the legacy shared-password configuration and in-memory session implementation. It is not yet backed by these persistent user sessions.
+- There is no public signup, password-reset flow, invitation lifecycle, audit trail, or user-management UI.
+- The new individual user session currently grants access only to the account/membership page. Telemetry reads are deliberately not enabled for user sessions until trace ownership, organization/project selection, and per-request RBAC are implemented.
+- The legacy shared-password login remains available for the existing single-operator telemetry dashboard and continues to use its in-memory session implementation.
 - Existing ingestion API keys remain separate and unchanged.
 - The role helper is a policy primitive, not a complete authorization layer for telemetry. Before tenant data is exposed, every route must resolve a session, load the membership for the selected organization, check the requested action with `has_permission`, and use tenant-scoped repository methods. The current telemetry query routes remain protected by the existing project API-key model.
 
-No public onboarding should be enabled until secure cookie handling, CSRF protection, distributed rate limiting, audit events, invitation lifecycle, tenant-aware telemetry ownership, and cross-tenant endpoint tests are complete.
+No public onboarding should be enabled until distributed rate limiting, audit events, invitation lifecycle, tenant-aware telemetry ownership, organization/project selection, per-request RBAC, and cross-tenant endpoint tests are complete. The browser login/logout routes validate the exact configured Origin; the account cookie is HttpOnly and SameSite=Lax.
 
 ## Session contract
 
@@ -56,4 +59,4 @@ Project ingestion remains a separate project-key capability, not a browser-user 
 
 ## Validation
 
-SQLite tests cover login, pending-account rejection, session hashing, expiry, revocation, and active organization membership listing. PostgreSQL storage uses the same repository contract; integration coverage remains conditional on `AGENTTRACE_TEST_POSTGRES_URL`.
+SQLite tests cover login, pending-account rejection, session hashing, expiry, revocation, and active organization membership listing. Dashboard tests cover cookie flags, server-side credential exchange, session resolution/revocation, and a production HTTP smoke flow for both user and legacy login. PostgreSQL storage uses the same repository contract; integration coverage remains conditional on `AGENTTRACE_TEST_POSTGRES_URL`.
