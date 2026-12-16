@@ -95,6 +95,8 @@ def create_app(
 
     configured_database_url = database_url or os.getenv("AGENTTRACE_DATABASE_URL")
     app.state.store = _create_store(configured_database_url, database_path)
+    if callable(getattr(app.state.store, "close", None)):
+        app.add_event_handler("shutdown", app.state.store.close)
 
     origins = [
         item.strip()
