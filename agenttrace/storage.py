@@ -7,7 +7,7 @@ from typing import Any
 
 
 class TraceStore:
-    """SQLite persistence for AgentTrace telemetry."""
+    """SQLite persistence for TracePilot telemetry."""
 
     def __init__(self, path: str | Path = "data/agenttrace.db") -> None:
         self.path = Path(path)
@@ -37,32 +37,36 @@ class TraceStore:
                 )
                 """
             )
+            columns = {
+                row["name"] for row in connection.execute("PRAGMA table_info(traces)")
+            }
+            if "project" not in columns:
+                connection.execute(
+                    "ALTER TABLE traces ADD COLUMN project TEXT NOT NULL DEFAULT 'default'"
+                )
             connection.execute(
                 "CREATE INDEX IF NOT EXISTS idx_traces_status ON traces(status)"
             )
             connection.execute(
                 "CREATE INDEX IF NOT EXISTS idx_traces_created_at ON traces(created_at)"
             )
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS idx_traces_project_created "
+                "ON traces(project, created_at)"
+            )
 
-    def save_trace(self, trace: dict[str, Any]) -> None:
+    def save_trace(self, trace: dict[str, Any], project: str = "default") -> None:
         payload = json.dumps(trace, separators=(",", ":"), sort_keys=True)
         span_count = len(trace.get("spans", []))
 
         with self._connect() as connection:
-            connection.execute(
+            cursor = connection.execute(
                 """
                 INSERT INTO traces (
-                    trace_id,
-                    name,
-                    start_time,
-                    end_time,
-                    duration,
-                    status,
-                    error,
-                    span_count,
-                    payload_json
+                    trace_id, name, start_time, end_time, duration,
+                    status, error, span_count, payload_json, project
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(trace_id) DO UPDATE SET
                     name = excluded.name,
                     start_time = excluded.start_time,
@@ -72,6 +76,7 @@ class TraceStore:
                     error = excluded.error,
                     span_count = excluded.span_count,
                     payload_json = excluded.payload_json
+                WHERE traces.project = excluded.project
                 """,
                 (
                     trace["trace_id"],
@@ -83,31 +88,29 @@ class TraceStore:
                     trace.get("error"),
                     span_count,
                     payload,
+                    project,
                 ),
             )
+            if cursor.rowcount == 0:
+                raise PermissionError("trace_id belongs to another project")
 
     def list_traces(
         self,
         limit: int = 50,
         status: str | None = None,
+        project: str = "default",
     ) -> list[dict[str, Any]]:
         sql = """
             SELECT
-                trace_id,
-                name,
-                start_time,
-                end_time,
-                duration,
-                status,
-                error,
-                span_count,
-                created_at
+                trace_id, name, start_time, end_time, duration,
+                status, error, span_count, created_at
             FROM traces
+            WHERE project = ?
         """
-        params: list[Any] = []
+        params: list[Any] = [project]
 
         if status:
-            sql += " WHERE status = ?"
+            sql += " AND status = ?"
             params.append(status)
 
         sql += " ORDER BY created_at DESC, rowid DESC LIMIT ?"
@@ -117,18 +120,18 @@ class TraceStore:
             rows = connection.execute(sql, params).fetchall()
         return [dict(row) for row in rows]
 
-    def get_trace(self, trace_id: str) -> dict[str, Any] | None:
+    def get_trace(self, trace_id: str, project: str = "default") -> dict[str, Any] | None:
         with self._connect() as connection:
             row = connection.execute(
-                "SELECT payload_json FROM traces WHERE trace_id = ?",
-                (trace_id,),
+                "SELECT payload_json FROM traces WHERE trace_id = ? AND project = ?",
+                (trace_id, project),
             ).fetchone()
 
         if row is None:
             return None
         return json.loads(row["payload_json"])
 
-    def stats(self) -> dict[str, Any]:
+    def stats(self, project: str = "default") -> dict[str, Any]:
         with self._connect() as connection:
             row = connection.execute(
                 """
@@ -138,7 +141,9 @@ class TraceStore:
                     COALESCE(AVG(duration), 0) AS avg_duration,
                     COALESCE(SUM(span_count), 0) AS span_count
                 FROM traces
-                """
+                WHERE project = ?
+                """,
+                (project,),
             ).fetchone()
 
         trace_count = int(row["trace_count"])
