@@ -13,6 +13,20 @@ from .schemas import TracePayload
 from .storage import TraceStore
 
 
+def _create_store(database_url: str | None, database_path: str | Path | None):
+    if database_url:
+        if not database_url.startswith(("postgresql://", "postgres://")):
+            raise ValueError("AGENTTRACE_DATABASE_URL must use postgresql:// or postgres://")
+        try:
+            from .postgres_storage import PostgresTraceStore
+        except ImportError as exc:
+            raise RuntimeError(
+                "PostgreSQL support requires: pip install agenttrace[postgres]"
+            ) from exc
+        return PostgresTraceStore(database_url)
+    return TraceStore(database_path or os.getenv("AGENTTRACE_DATABASE", "data/agenttrace.db"))
+
+
 def _load_project_keys(
     configured_key: str | None,
     project_keys: dict[str, str] | None,
@@ -53,6 +67,7 @@ def create_app(
     project_keys: dict[str, str] | None = None,
     allow_anonymous: bool | None = None,
     redaction_patterns: list[str] | None = None,
+    database_url: str | None = None,
 ) -> FastAPI:
     app = FastAPI(
         title="TracePilot API",
@@ -78,8 +93,8 @@ def create_app(
         redaction_patterns = parsed_patterns
     app.state.redactor = TelemetryRedactor(redaction_patterns)
 
-    database = database_path or os.getenv("AGENTTRACE_DATABASE", "data/agenttrace.db")
-    app.state.store = TraceStore(database)
+    configured_database_url = database_url or os.getenv("AGENTTRACE_DATABASE_URL")
+    app.state.store = _create_store(configured_database_url, database_path)
 
     origins = [
         item.strip()
