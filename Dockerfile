@@ -7,7 +7,7 @@ WORKDIR /app
 COPY pyproject.toml README.md ./
 COPY agenttrace ./agenttrace
 
-RUN python -m pip install --upgrade pip     && pip install .
+RUN python -m pip install --upgrade pip     && pip install ".[postgres]"
 
 RUN mkdir -p /data
 
