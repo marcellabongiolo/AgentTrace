@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, status
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
@@ -169,7 +169,8 @@ def create_app(
         return {"status": "ok"}
 
     @app.post("/api/v1/auth/login")
-    def login(payload: LoginPayload) -> dict:
+    def login(payload: LoginPayload, response: Response) -> dict:
+        response.headers["Cache-Control"] = "no-store"
         try:
             user, session_token = app.state.tenant_auth.authenticate(
                 payload.email, payload.password
@@ -182,14 +183,17 @@ def create_app(
         return {"user": user, "session_token": session_token}
 
     @app.get("/api/v1/auth/me")
-    def current_user(user: User) -> dict:
+    def current_user(user: User, response: Response) -> dict:
+        response.headers["Cache-Control"] = "no-store"
         organizations = app.state.tenant_repository.list_user_organizations(user["id"])
         return {"user": user, "organizations": organizations}
 
     @app.post("/api/v1/auth/logout")
     def logout(
+        response: Response,
         session_token: Annotated[str | None, Header(alias="X-AgentTrace-Session")] = None,
     ) -> dict[str, bool]:
+        response.headers["Cache-Control"] = "no-store"
         app.state.tenant_auth.revoke_session(session_token)
         return {"ok": True}
 
