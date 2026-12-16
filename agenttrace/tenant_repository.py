@@ -169,7 +169,7 @@ class _TenantRepository:
                 WHERE organization_id = {p}
                 ORDER BY name, id
                 """,
-                (organization_id,),
+                (self._db_id(organization_id),),
             ).fetchall()
         return [self._row_dict(row) for row in rows]
 
