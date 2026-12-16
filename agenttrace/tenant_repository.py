@@ -173,6 +173,88 @@ class _TenantRepository:
             ).fetchall()
         return [self._row_dict(row) for row in rows]
 
+    def get_user_by_email(self, email: str) -> dict[str, Any] | None:
+        p = self.placeholder
+        with self._connection() as connection:
+            row = connection.execute(
+                f"SELECT id, email_normalized, password_hash, status "
+                f"FROM users WHERE email_normalized = {p}",
+                (email.strip().lower(),),
+            ).fetchone()
+        return self._row_dict(row) if row else None
+
+    def get_membership(
+        self, organization_id: str, user_id: str
+    ) -> dict[str, Any] | None:
+        p = self.placeholder
+        with self._connection() as connection:
+            row = connection.execute(
+                f"""
+                SELECT organization_id, user_id, role, status
+                FROM organization_memberships
+                WHERE organization_id = {p} AND user_id = {p}
+                """,
+                (self._db_id(organization_id), self._db_id(user_id)),
+            ).fetchone()
+        return self._row_dict(row) if row else None
+
+    def create_session(
+        self,
+        user_id: str,
+        token_hash: str,
+        expires_at: Any,
+        *,
+        session_id: str | None = None,
+    ) -> None:
+        session_id = session_id or str(uuid4())
+        p = self.placeholder
+        with self._connection() as connection:
+            connection.execute(
+                f"""
+                INSERT INTO user_sessions (id, user_id, token_hash, expires_at)
+                VALUES ({p}, {p}, {p}, {p})
+                """,
+                (
+                    self._db_id(session_id),
+                    self._db_id(user_id),
+                    token_hash,
+                    self._db_timestamp(expires_at),
+                ),
+            )
+
+    def get_session_user(
+        self, token_hash: str, now: Any
+    ) -> dict[str, Any] | None:
+        p = self.placeholder
+        with self._connection() as connection:
+            row = connection.execute(
+                f"""
+                SELECT u.id, u.email_normalized, u.status,
+                       s.expires_at, s.created_at
+                FROM user_sessions AS s
+                JOIN users AS u ON u.id = s.user_id
+                WHERE s.token_hash = {p}
+                  AND s.revoked_at IS NULL
+                  AND s.expires_at > {p}
+                """,
+                (token_hash, self._db_timestamp(now)),
+            ).fetchone()
+        return self._row_dict(row) if row else None
+
+    def revoke_session(self, token_hash: str, now: Any) -> None:
+        p = self.placeholder
+        with self._connection() as connection:
+            connection.execute(
+                f"""
+                UPDATE user_sessions SET revoked_at = {p}
+                WHERE token_hash = {p} AND revoked_at IS NULL
+                """,
+                (self._db_timestamp(now), token_hash),
+            )
+
+    def _db_timestamp(self, value: Any) -> Any:
+        return value.isoformat() if hasattr(value, "isoformat") else value
+
 
 class SQLiteTenantRepository(_TenantRepository):
     """Tenant repository backed by the application's SQLite TraceStore."""
@@ -194,6 +276,9 @@ class PostgresTenantRepository(_TenantRepository):
     """Tenant repository backed by the application's pooled PostgreSQL store."""
 
     placeholder = "%s"
+
+    def _db_timestamp(self, value: Any) -> Any:
+        return value
 
     def _db_id(self, value: str) -> UUID:
         try:
