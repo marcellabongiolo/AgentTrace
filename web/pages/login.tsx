@@ -23,7 +23,9 @@ export default function LoginPage({
 }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [legacyPassword, setLegacyPassword] = useState("");
   const [error, setError] = useState("");
+  const [legacyError, setLegacyError] = useState("");
   const [busy, setBusy] = useState(false);
 
   async function login(event: React.FormEvent<HTMLFormElement>) {
@@ -48,6 +50,28 @@ export default function LoginPage({
     }
   }
 
+  async function legacyLogin(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setLegacyError("");
+    try {
+      const response = await fetch("/api/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password: legacyPassword }),
+      });
+      if (!response.ok) {
+        setLegacyError(response.status === 401 ? "Invalid dashboard password." : "Legacy login unavailable.");
+      } else {
+        window.location.assign("/");
+      }
+    } catch {
+      setLegacyError("Unable to connect");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <main style={{ minHeight: "100vh", display: "grid", placeItems: "center", background: "#070b14", color: "#f8fafc", fontFamily: "system-ui" }}>
       <form onSubmit={(event) => void login(event)} style={{ padding: 32, border: "1px solid #334155", borderRadius: 12, width: "min(380px, 90vw)" }}>
@@ -60,7 +84,18 @@ export default function LoginPage({
         <input id="password" type="password" maxLength={1024} required autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} style={{ display: "block", width: "100%", boxSizing: "border-box", padding: 12, margin: "8px 0 16px", borderRadius: 6 }} />
         {error && <p role="alert" style={{ color: "#fca5a5" }}>{error}</p>}
         <button type="submit" disabled={busy || userLoginUnavailable} style={{ padding: "10px 18px" }}>{busy ? "Signing in..." : "Sign in"}</button>
-        {legacyLoginAvailable && <p style={{ color: "#94a3b8", fontSize: 12 }}>The legacy shared-password login endpoint remains enabled for local compatibility.</p>}
+        {legacyLoginAvailable && (
+          <section style={{ borderTop: "1px solid #334155", marginTop: 24, paddingTop: 16 }}>
+            <h2 style={{ fontSize: 16 }}>Local administrator login</h2>
+            <p style={{ color: "#94a3b8", fontSize: 12 }}>Compatibility login for the original single-operator dashboard.</p>
+            <form onSubmit={(event) => void legacyLogin(event)}>
+              <label htmlFor="legacy-password">Dashboard password</label>
+              <input id="legacy-password" type="password" maxLength={256} required autoComplete="current-password" value={legacyPassword} onChange={(event) => setLegacyPassword(event.target.value)} style={{ display: "block", width: "100%", boxSizing: "border-box", padding: 12, margin: "8px 0 12px", borderRadius: 6 }} />
+              {legacyError && <p role="alert" style={{ color: "#fca5a5" }}>{legacyError}</p>}
+              <button type="submit" disabled={busy} style={{ padding: "10px 18px" }}>Sign in with local password</button>
+            </form>
+          </section>
+        )}
       </form>
     </main>
   );
