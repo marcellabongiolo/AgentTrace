@@ -5,6 +5,8 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
+from .tenant_schema import apply_sqlite_tenant_schema
+
 
 class TraceStore:
     """SQLite persistence for TracePilot telemetry."""
@@ -17,6 +19,7 @@ class TraceStore:
     def _connect(self) -> sqlite3.Connection:
         connection = sqlite3.connect(self.path)
         connection.row_factory = sqlite3.Row
+        connection.execute("PRAGMA foreign_keys = ON")
         return connection
 
     def _initialize(self) -> None:
@@ -54,6 +57,7 @@ class TraceStore:
                 "CREATE INDEX IF NOT EXISTS idx_traces_project_created "
                 "ON traces(project, created_at)"
             )
+            apply_sqlite_tenant_schema(connection)
 
     def save_trace(self, trace: dict[str, Any], project: str = "default") -> None:
         payload = json.dumps(trace, separators=(",", ":"), sort_keys=True)
