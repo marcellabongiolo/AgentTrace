@@ -1,0 +1,113 @@
+"""Versioned tenant-identity schema shared by the SQLite backend.
+
+This migration creates the relational foundation only. It deliberately does not
+create users or organizations from legacy API keys, nor does it change telemetry
+ownership or expose account-management endpoints.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from typing import Callable
+
+
+_SQLITE_MIGRATIONS: tuple[tuple[int, tuple[str, ...]], ...] = (
+    (1, (
+        """
+        CREATE TABLE IF NOT EXISTS organizations (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            slug TEXT NOT NULL UNIQUE,
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'suspended')),
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS users (
+            id TEXT PRIMARY KEY,
+            email_normalized TEXT NOT NULL UNIQUE,
+            password_hash TEXT,
+            status TEXT NOT NULL DEFAULT 'pending_verification'
+                CHECK (status IN ('pending_verification', 'active', 'disabled')),
+            email_verified_at TEXT,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS organization_memberships (
+            organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+            user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            role TEXT NOT NULL CHECK (role IN ('owner', 'admin', 'member', 'viewer')),
+            status TEXT NOT NULL DEFAULT 'invited'
+                CHECK (status IN ('invited', 'active', 'suspended')),
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (organization_id, user_id)
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS projects (
+            id TEXT PRIMARY KEY,
+            organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE RESTRICT,
+            name TEXT NOT NULL,
+            slug TEXT NOT NULL,
+            environment TEXT NOT NULL DEFAULT 'production',
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'suspended', 'archived')),
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE (organization_id, slug),
+            UNIQUE (organization_id, id)
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS project_keys (
+            id TEXT PRIMARY KEY,
+            organization_id TEXT NOT NULL,
+            project_id TEXT NOT NULL,
+            key_prefix TEXT NOT NULL,
+            secret_hash TEXT NOT NULL UNIQUE,
+            scopes_json TEXT NOT NULL DEFAULT '[\"traces:write\"]',
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            expires_at TEXT,
+            revoked_at TEXT,
+            last_used_at TEXT,
+            FOREIGN KEY (organization_id, project_id)
+                REFERENCES projects(organization_id, id) ON DELETE CASCADE
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS idx_memberships_user ON organization_memberships(user_id, status)",
+        "CREATE INDEX IF NOT EXISTS idx_projects_org_status ON projects(organization_id, status)",
+        "CREATE INDEX IF NOT EXISTS idx_project_keys_project ON project_keys(organization_id, project_id)",
+    )),
+)
+
+
+def apply_sqlite_tenant_schema(connection: sqlite3.Connection) -> None:
+    """Apply tenant schema migrations atomically and idempotently."""
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS tenant_schema_migrations (
+            version INTEGER PRIMARY KEY,
+            applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+        """
+    )
+    applied = {
+        row[0]
+        for row in connection.execute(
+            "SELECT version FROM tenant_schema_migrations"
+        ).fetchall()
+    }
+    for version, statements in _SQLITE_MIGRATIONS:
+        if version in applied:
+            continue
+        for statement in statements:
+            connection.execute(statement)
+        connection.execute(
+            "INSERT INTO tenant_schema_migrations (version) VALUES (?)",
+            (version,),
+        )
