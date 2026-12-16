@@ -31,3 +31,16 @@ def test_postgres_store_isolates_projects_and_persists_traces():
     assert store.get_trace(trace["trace_id"], "pytest-project-c") is None
     assert store.stats("pytest-project-a")["trace_count"] >= 1
     assert store.stats("pytest-project-b")["trace_count"] >= 1
+
+
+@pytest.mark.skipif(not POSTGRES_URL, reason="AGENTTRACE_TEST_POSTGRES_URL is not configured")
+def test_postgres_schema_migration_is_recorded():
+    store = PostgresTraceStore(POSTGRES_URL)
+    try:
+        with store.pool.connection() as connection:
+            versions = connection.execute(
+                "SELECT version FROM schema_migrations ORDER BY version"
+            ).fetchall()
+        assert any(row["version"] == 1 for row in versions)
+    finally:
+        store.close()
