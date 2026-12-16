@@ -8,7 +8,6 @@ key and primary key make cross-organization/project access structurally explicit
 from __future__ import annotations
 
 import json
-import sqlite3
 from contextlib import contextmanager
 from typing import Any, Iterator
 from uuid import UUID
