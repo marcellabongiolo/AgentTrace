@@ -78,23 +78,23 @@ def test_postgres_tenant_repository_scopes_project_listing():
 
     store = PostgresTraceStore(POSTGRES_URL)
     repository = PostgresTenantRepository(store)
-    organization_id = str(uuid4())
-    user_id = str(uuid4())
-    project_id = str(uuid4())
+    organization_id = uuid4()
+    user_id = uuid4()
+    project_id = uuid4()
     slug = f"tenant-test-{uuid4().hex}"
     email = f"{uuid4().hex}@example.test"
     try:
         organization = repository.create_organization(
-            "Tenant repository test", slug, organization_id=organization_id
+            "Tenant repository test", slug, organization_id=str(organization_id)
         )
-        user = repository.create_user(email, user_id=user_id)
+        user = repository.create_user(email, user_id=str(user_id))
         repository.add_member(organization["id"], user["id"], role="owner")
         repository.create_project(
-            organization["id"], "Tenant project", "project", project_id=project_id
+            organization["id"], "Tenant project", "project", project_id=str(project_id)
         )
 
-        assert [item["id"] for item in repository.list_projects(organization_id)] == [
-            project_id
+        assert [item["id"] for item in repository.list_projects(str(organization_id))] == [
+            str(project_id)
         ]
         assert repository.get_project(str(uuid4()), project_id) is None
     finally:
