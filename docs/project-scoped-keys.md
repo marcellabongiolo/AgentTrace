@@ -6,25 +6,25 @@ TracePilot can route telemetry to separate logical projects using different inge
 
 Keep the legacy key for the default dashboard/project:
 
-- \`AGENTTRACE_API_KEY\`: credential for the default project and the existing dashboard server.
+- `AGENTTRACE_API_KEY`: credential for the default project and the existing dashboard server.
 
 Optionally add keys for additional projects:
 
-- \`AGENTTRACE_PROJECT_KEYS\`: comma-separated \`project-name:secret\` pairs.
+- `AGENTTRACE_PROJECT_KEYS`: comma-separated `project-name:secret` pairs.
 
 Example using generated, URL-safe secrets:
 
-\`\`\`dotenv
+```dotenv
 AGENTTRACE_API_KEY=replace-with-a-long-random-default-secret
 AGENTTRACE_PROJECT_KEYS=customer-a:replace-with-random-secret-a,customer-b:replace-with-random-secret-b
 AGENTTRACE_ALLOW_ANONYMOUS=
-\`\`\`
+```
 
 Generate secrets locally, for example:
 
-\`\`\`bash
+```bash
 python -c "import secrets; print(secrets.token_urlsafe(32))"
-\`\`\`
+```
 
 Do not commit real credentials, put them in browser-visible variables, or paste them into source code. Restart the API after changing credentials.
 
@@ -32,14 +32,14 @@ Do not commit real credentials, put them in browser-visible variables, or paste 
 
 Pass the corresponding project's key to the SDK:
 
-\`\`\`python
+```python
 from agenttrace import AgentTrace
 
 tracer = AgentTrace(
     api_key="customer-a-secret-from-your-secret-manager",
     endpoint="https://your-private-api.example/api/v1/traces",
 )
-\`\`\`
+```
 
 The API uses the bearer credential to determine the project. List, detail, statistics and diagnostics endpoints are scoped to that same project. A credential for one project cannot read another project's traces.
 
