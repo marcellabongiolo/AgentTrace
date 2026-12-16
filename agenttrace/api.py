@@ -1,4 +1,5 @@
 import hmac
+import json
 import os
 from pathlib import Path
 from typing import Annotated
@@ -7,6 +8,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Query, status
 from fastapi.middleware.cors import CORSMiddleware
 
 from .diagnostic_report import diagnostic_report
+from .redaction import TelemetryRedactor
 from .schemas import TracePayload
 from .storage import TraceStore
 
@@ -50,6 +52,7 @@ def create_app(
     api_key: str | None = None,
     project_keys: dict[str, str] | None = None,
     allow_anonymous: bool | None = None,
+    redaction_patterns: list[str] | None = None,
 ) -> FastAPI:
     app = FastAPI(
         title="TracePilot API",
@@ -61,6 +64,19 @@ def create_app(
     credentials = _load_project_keys(configured_key, project_keys)
     if allow_anonymous is None:
         allow_anonymous = os.getenv("AGENTTRACE_ALLOW_ANONYMOUS") == "1"
+
+    if redaction_patterns is None:
+        configured_patterns = os.getenv("AGENTTRACE_REDACTION_PATTERNS", "")
+        try:
+            parsed_patterns = json.loads(configured_patterns) if configured_patterns else []
+        except json.JSONDecodeError as exc:
+            raise ValueError("AGENTTRACE_REDACTION_PATTERNS must be a JSON array of regex strings") from exc
+        if not isinstance(parsed_patterns, list) or not all(
+            isinstance(pattern, str) for pattern in parsed_patterns
+        ):
+            raise ValueError("AGENTTRACE_REDACTION_PATTERNS must be a JSON array of regex strings")
+        redaction_patterns = parsed_patterns
+    app.state.redactor = TelemetryRedactor(redaction_patterns)
 
     database = database_path or os.getenv("AGENTTRACE_DATABASE", "data/agenttrace.db")
     app.state.store = TraceStore(database)
@@ -111,7 +127,8 @@ def create_app(
     @app.post("/api/v1/traces", status_code=status.HTTP_201_CREATED)
     def ingest_trace(trace: TracePayload, project: Project) -> dict[str, str]:
         try:
-            app.state.store.save_trace(trace.model_dump(), project)
+            sanitized_trace = app.state.redactor.redact(trace.model_dump())
+            app.state.store.save_trace(sanitized_trace, project)
         except PermissionError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         return {"trace_id": trace.trace_id, "status": "stored"}
