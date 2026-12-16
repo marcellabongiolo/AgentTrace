@@ -68,3 +68,42 @@ def test_postgres_schema_migrations_are_recorded():
         }
     finally:
         store.close()
+
+
+@pytest.mark.skipif(not POSTGRES_URL, reason="AGENTTRACE_TEST_POSTGRES_URL is not configured")
+def test_postgres_tenant_repository_scopes_project_listing():
+    from uuid import uuid4
+
+    from agenttrace.tenant_repository import PostgresTenantRepository
+
+    store = PostgresTraceStore(POSTGRES_URL)
+    repository = PostgresTenantRepository(store)
+    organization_id = str(uuid4())
+    user_id = str(uuid4())
+    project_id = str(uuid4())
+    slug = f"tenant-test-{uuid4().hex}"
+    email = f"{uuid4().hex}@example.test"
+    try:
+        organization = repository.create_organization(
+            "Tenant repository test", slug, organization_id=organization_id
+        )
+        user = repository.create_user(email, user_id=user_id)
+        repository.add_member(organization["id"], user["id"], role="owner")
+        project = repository.create_project(
+            organization["id"], "Tenant project", "project", project_id=project_id
+        )
+
+        assert [item["id"] for item in repository.list_projects(organization_id)] == [
+            project_id
+        ]
+        assert repository.get_project(str(uuid4()), project_id) is None
+    finally:
+        with store.pool.connection() as connection:
+            connection.execute("DELETE FROM projects WHERE id = %s", (project_id,))
+            connection.execute(
+                "DELETE FROM organization_memberships WHERE organization_id = %s",
+                (organization_id,),
+            )
+            connection.execute("DELETE FROM organizations WHERE id = %s", (organization_id,))
+            connection.execute("DELETE FROM users WHERE id = %s", (user_id,))
+        store.close()
