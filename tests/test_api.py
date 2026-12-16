@@ -194,3 +194,82 @@ def test_api_accepts_custom_redaction_patterns(tmp_path):
     assert client.post("/api/v1/traces", json=payload).status_code == 201
     stored = client.get("/api/v1/traces/custom-redaction").json()
     assert stored["metadata"]["customer_reference"] == "[REDACTED]"
+
+
+def test_user_auth_api_login_lists_memberships_and_revokes_session(tmp_path):
+    from agenttrace.tenant_auth import hash_password
+
+    app = create_app(tmp_path / "user-auth-api.db", allow_anonymous=True)
+    repository = app.state.tenant_repository
+    organization = repository.create_organization("Acme", "acme")
+    user = repository.create_user(
+        "owner@example.test",
+        password_hash=hash_password("correct horse battery staple"),
+    )
+    connection = app.state.store._connect()
+    try:
+        with connection:
+            connection.execute(
+                "UPDATE users SET status = 'active' WHERE id = ?", (user["id"],)
+            )
+    finally:
+        connection.close()
+    repository.add_member(organization["id"], user["id"], role="owner", status="active")
+
+    client = TestClient(app)
+    invalid = client.post(
+        "/api/v1/auth/login",
+        json={"email": "owner@example.test", "password": "wrong password"},
+    )
+    assert invalid.status_code == 401
+
+    login = client.post(
+        "/api/v1/auth/login",
+        json={
+            "email": "OWNER@example.test",
+            "password": "correct horse battery staple",
+        },
+    )
+    assert login.status_code == 200
+    assert login.headers["cache-control"] == "no-store"
+    body = login.json()
+    assert body["user"]["id"] == user["id"]
+    assert "password_hash" not in body["user"]
+    token = body["session_token"]
+    headers = {"X-AgentTrace-Session": token}
+
+    current = client.get("/api/v1/auth/me", headers=headers)
+    assert current.status_code == 200
+    assert current.headers["cache-control"] == "no-store"
+    assert current.json()["organizations"] == [
+        {
+            "id": organization["id"],
+            "name": "Acme",
+            "slug": "acme",
+            "role": "owner",
+        }
+    ]
+
+    logout = client.post("/api/v1/auth/logout", headers=headers)
+    assert logout.json() == {"ok": True}
+    assert logout.headers["cache-control"] == "no-store"
+    assert client.get("/api/v1/auth/me", headers=headers).status_code == 401
+
+
+def test_user_auth_api_rejects_pending_accounts(tmp_path):
+    from agenttrace.tenant_auth import hash_password
+
+    app = create_app(tmp_path / "pending-user.db", allow_anonymous=True)
+    app.state.tenant_repository.create_user(
+        "pending@example.test",
+        password_hash=hash_password("correct horse battery staple"),
+    )
+    client = TestClient(app)
+    response = client.post(
+        "/api/v1/auth/login",
+        json={
+            "email": "pending@example.test",
+            "password": "correct horse battery staple",
+        },
+    )
+    assert response.status_code == 401

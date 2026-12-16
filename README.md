@@ -194,6 +194,9 @@ Useful environment variables are documented in `.env.example`.
 | GET | `/api/v1/traces/{trace_id}` | Retrieve a full trace |
 | GET | `/api/v1/stats` | Aggregate trace statistics |
 | GET | `/api/v1/diagnostics` | Diagnostic report over recent traces (limit 1–200) |
+| POST | `/api/v1/auth/login` | Issue a persistent user session for an active account |
+| GET | `/api/v1/auth/me` | Resolve a user session and list active organization memberships |
+| POST | `/api/v1/auth/logout` | Revoke a persistent user session |
 
 If `AGENTTRACE_API_KEY` is set on the API, telemetry routes require:
 
@@ -201,7 +204,7 @@ If `AGENTTRACE_API_KEY` is set on the API, telemetry routes require:
 Authorization: Bearer <key>
 ```
 
-The health endpoint remains public.
+The health endpoint remains public. User-auth endpoints are an internal foundation: login returns a session token for a trusted server-side client to store in an HttpOnly, Secure, SameSite cookie. Send it as `X-AgentTrace-Session` to `/api/v1/auth/me` and `/api/v1/auth/logout`. The Next.js dashboard is not integrated with these endpoints yet; keep the API private and do not enable public onboarding.
 
 ## OpenAI and Anthropic usage (preview)
 

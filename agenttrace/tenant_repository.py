@@ -198,6 +198,24 @@ class _TenantRepository:
             ).fetchone()
         return self._row_dict(row) if row else None
 
+    def list_user_organizations(self, user_id: str) -> list[dict[str, Any]]:
+        """List only active organizations where the user has an active membership."""
+        p = self.placeholder
+        with self._connection() as connection:
+            rows = connection.execute(
+                f"""
+                SELECT o.id, o.name, o.slug, m.role
+                FROM organization_memberships AS m
+                JOIN organizations AS o ON o.id = m.organization_id
+                WHERE m.user_id = {p}
+                  AND m.status = 'active'
+                  AND o.status = 'active'
+                ORDER BY o.name, o.id
+                """,
+                (self._db_id(user_id),),
+            ).fetchall()
+        return [self._row_dict(row) for row in rows]
+
     def create_session(
         self,
         user_id: str,
