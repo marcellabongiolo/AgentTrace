@@ -1,6 +1,6 @@
 import type { GetServerSideProps } from "next";
 import React from "react";
-import { USER_COOKIE, resolveUserSession, type UserSession } from "../lib/user-session";
+import { USER_COOKIE, resolveUserSession, userSessionCookie, type UserSession } from "../lib/user-session";
 
 type Props = { session: UserSession };
 
@@ -8,7 +8,7 @@ export const getServerSideProps: GetServerSideProps<Props> = async ({ req, res }
   res.setHeader("Cache-Control", "no-store");
   const session = await resolveUserSession(req.cookies[USER_COOKIE]);
   if (!session) {
-    res.setHeader("Set-Cookie", "agenttrace_user_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0");
+    res.setHeader("Set-Cookie", userSessionCookie("", true));
     return { redirect: { destination: "/login", permanent: false } };
   }
   return { props: { session } };
