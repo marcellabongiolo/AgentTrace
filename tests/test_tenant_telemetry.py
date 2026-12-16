@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import pytest
+import sqlite3
 
 from agenttrace.storage import TraceStore
 from agenttrace.tenant_repository import SQLiteTenantRepository
@@ -70,7 +71,7 @@ def test_tenant_telemetry_rejects_project_from_another_organization(tmp_path):
     org_a, _ = setup_tenant(tenants, "fk-a")
     _, project_b = setup_tenant(tenants, "fk-b")
 
-    with pytest.raises(Exception):
+    with pytest.raises(sqlite3.IntegrityError):
         telemetry.save_trace(org_a["id"], project_b["id"], trace())
 
 
