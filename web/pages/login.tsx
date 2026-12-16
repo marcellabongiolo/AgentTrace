@@ -74,9 +74,10 @@ export default function LoginPage({
 
   return (
     <main style={{ minHeight: "100vh", display: "grid", placeItems: "center", background: "#070b14", color: "#f8fafc", fontFamily: "system-ui" }}>
-      <form onSubmit={(event) => void login(event)} style={{ padding: 32, border: "1px solid #334155", borderRadius: 12, width: "min(380px, 90vw)" }}>
+      <section style={{ padding: 32, border: "1px solid #334155", borderRadius: 12, width: "min(380px, 90vw)" }}>
         <h1>TracePilot</h1>
         <p>Sign in with your organization account</p>
+        <form onSubmit={(event) => void login(event)}>
         {userLoginUnavailable && <p role="alert">User sign-in is not configured. Contact the administrator.</p>}
         <label htmlFor="email">Email</label>
         <input id="email" type="email" maxLength={320} required autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} style={{ display: "block", width: "100%", boxSizing: "border-box", padding: 12, margin: "8px 0 16px", borderRadius: 6 }} />
@@ -84,6 +85,7 @@ export default function LoginPage({
         <input id="password" type="password" maxLength={1024} required autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} style={{ display: "block", width: "100%", boxSizing: "border-box", padding: 12, margin: "8px 0 16px", borderRadius: 6 }} />
         {error && <p role="alert" style={{ color: "#fca5a5" }}>{error}</p>}
         <button type="submit" disabled={busy || userLoginUnavailable} style={{ padding: "10px 18px" }}>{busy ? "Signing in..." : "Sign in"}</button>
+        </form>
         {legacyLoginAvailable && (
           <section style={{ borderTop: "1px solid #334155", marginTop: 24, paddingTop: 16 }}>
             <h2 style={{ fontSize: 16 }}>Local administrator login</h2>
@@ -96,7 +98,7 @@ export default function LoginPage({
             </form>
           </section>
         )}
-      </form>
+      </section>
     </main>
   );
 }
