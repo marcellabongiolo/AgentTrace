@@ -24,10 +24,14 @@ def auth_context(tmp_path):
 def _active_user(store, repository, email="owner@example.test"):
     password_hash = hash_password("correct horse battery staple")
     user = repository.create_user(email, password_hash=password_hash)
-    with store._connect() as connection:
-        connection.execute(
-            "UPDATE users SET status = 'active' WHERE id = ?", (user["id"],)
-        )
+    connection = store._connect()
+    try:
+        with connection:
+            connection.execute(
+                "UPDATE users SET status = 'active' WHERE id = ?", (user["id"],)
+            )
+    finally:
+        connection.close()
     return user
 
 
@@ -60,10 +64,13 @@ def test_authentication_creates_persistent_revocable_session(auth_context):
     assert token not in str(repository.get_session_user)
     assert service.resolve_session(token, now=now + timedelta(minutes=1)) == safe_user
 
-    with store._connect() as connection:
+    connection = store._connect()
+    try:
         stored = connection.execute(
             "SELECT token_hash FROM user_sessions WHERE user_id = ?", (user["id"],)
         ).fetchone()
+    finally:
+        connection.close()
     assert stored is not None
     assert stored["token_hash"] != token
 
