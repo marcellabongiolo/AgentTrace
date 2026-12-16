@@ -121,7 +121,7 @@ class TenantAuthService:
     ) -> dict[str, Any] | None:
         if not isinstance(token, str) or len(token) != _SESSION_TOKEN_LENGTH:
             return None
-        if not all(char.isalnum() or char in "_-" for char in token):
+        if not all(char.isascii() and (char.isalnum() or char in "_-") for char in token):
             return None
         current = now or datetime.now(timezone.utc)
         user = self.repository.get_session_user(_token_digest(token), current)
@@ -137,7 +137,7 @@ class TenantAuthService:
     ) -> None:
         if not isinstance(token, str) or len(token) != _SESSION_TOKEN_LENGTH:
             return
-        if not all(char.isalnum() or char in "_-" for char in token):
+        if not all(char.isascii() and (char.isalnum() or char in "_-") for char in token):
             return
         self.repository.revoke_session(
             _token_digest(token), now or datetime.now(timezone.utc)
