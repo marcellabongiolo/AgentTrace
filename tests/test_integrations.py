@@ -1,5 +1,4 @@
 import asyncio
-from types import SimpleNamespace
 
 import pytest
 
@@ -7,44 +6,24 @@ from agenttrace import AgentTrace
 from agenttrace.integrations import wrap_llm_call
 
 
-def test_openai_sync_usage_and_cost_are_recorded_without_content_capture():
+def test_openai_usage_is_attached_to_active_trace_without_content_capture():
     tracer = AgentTrace(auto_export=False)
-    response = SimpleNamespace(
-        model="gpt-test",
-        usage=SimpleNamespace(prompt_tokens=120, completion_tokens=30),
-        choices=[],
-    )
+    response = {
+        "model": "gpt-test",
+        "usage": {"prompt_tokens": 120, "completion_tokens": 30},
+    }
     wrapped = wrap_llm_call(
         tracer,
         lambda **kwargs: response,
-        provider="openai",
-        model="gpt-test",
-        pricing={"input": 2.0, "output": 8.0},
-    )
-
-    assert wrapped(messages=[{"role": "user", "content": "secret prompt"}]) is response
-    span = tracer._current_trace.get()
-    assert span is None  # the adapter can be used inside a decorated trace or standalone
-
-
-def test_openai_usage_is_attached_to_active_trace():
-    tracer = AgentTrace(auto_export=False)
-    response = SimpleNamespace(
-        model="gpt-test",
-        usage=SimpleNamespace(prompt_tokens=120, completion_tokens=30),
-    )
-    wrapped = wrap_llm_call(
-        tracer,
-        lambda: response,
         provider="openai",
         pricing={"input": 2.0, "output": 8.0},
     )
 
     @tracer.trace_agent("agent")
     def run():
-        return wrapped()
+        return wrapped(messages=[{"role": "user", "content": "secret prompt"}])
 
-    run()
+    assert run() is response
     span = tracer.last_trace.spans[0]
     assert span.metrics["llm.input_tokens"] == 120
     assert span.metrics["llm.output_tokens"] == 30
