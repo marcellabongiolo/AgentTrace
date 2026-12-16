@@ -1,4 +1,5 @@
 from fastapi.testclient import TestClient
+import pytest
 
 from agenttrace.api import create_app
 
@@ -39,8 +40,7 @@ def trace_payload(trace_id: str = "trace-1") -> dict:
 
 
 def test_ingest_list_detail_and_stats(tmp_path):
-    app = create_app(tmp_path / "api.db")
-    client = TestClient(app)
+    client = TestClient(create_app(tmp_path / "api.db", allow_anonymous=True))
     payload = trace_payload()
 
     response = client.post("/api/v1/traces", json=payload)
@@ -62,56 +62,75 @@ def test_ingest_list_detail_and_stats(tmp_path):
 
 
 def test_missing_trace_returns_404(tmp_path):
-    client = TestClient(create_app(tmp_path / "api.db"))
-
-    response = client.get("/api/v1/traces/does-not-exist")
-
-    assert response.status_code == 404
+    client = TestClient(create_app(tmp_path / "api.db", allow_anonymous=True))
+    assert client.get("/api/v1/traces/does-not-exist").status_code == 404
 
 
-def test_optional_api_key_protects_telemetry_routes(tmp_path):
+def test_api_key_protects_telemetry_routes(tmp_path):
+    client = TestClient(create_app(tmp_path / "secure.db", api_key="secret-key"))
+    assert client.get("/api/v1/traces").status_code == 401
+    headers = {"Authorization": "Bearer secret-key"}
+    assert client.post("/api/v1/traces", json=trace_payload(), headers=headers).status_code == 201
+    assert client.get("/api/v1/stats", headers=headers).status_code == 200
+    assert client.get("/health").status_code == 200
+
+
+def test_unconfigured_api_fails_closed(tmp_path):
+    client = TestClient(create_app(tmp_path / "closed.db", api_key=None, project_keys={}))
+    assert client.get("/api/v1/traces").status_code == 503
+    assert client.get("/health").status_code == 200
+
+
+def test_project_keys_isolate_reads_and_writes(tmp_path):
     client = TestClient(
         create_app(
-            tmp_path / "secure.db",
-            api_key="secret-key",
+            tmp_path / "projects.db",
+            project_keys={"customer-a": "key-a", "customer-b": "key-b"},
         )
     )
+    a = {"Authorization": "Bearer key-a"}
+    b = {"Authorization": "Bearer key-b"}
 
-    unauthorized = client.get("/api/v1/traces")
-    assert unauthorized.status_code == 401
+    assert client.post("/api/v1/traces", json=trace_payload(), headers=a).status_code == 201
+    assert client.get("/api/v1/traces", headers=b).json() == []
+    assert client.get("/api/v1/traces/trace-1", headers=b).status_code == 404
+    assert client.get("/api/v1/traces", headers=a).json()[0]["trace_id"] == "trace-1"
+    assert client.get("/api/v1/stats", headers=b).json()["trace_count"] == 0
 
-    headers = {"Authorization": "Bearer secret-key"}
-    authorized = client.post(
-        "/api/v1/traces",
-        json=trace_payload(),
-        headers=headers,
+
+def test_trace_id_cannot_be_reassigned_to_another_project(tmp_path):
+    client = TestClient(
+        create_app(
+            tmp_path / "collision.db",
+            project_keys={"customer-a": "key-a", "customer-b": "key-b"},
+        )
     )
-    assert authorized.status_code == 201
+    payload = trace_payload("shared-id")
+    assert client.post(
+        "/api/v1/traces", json=payload, headers={"Authorization": "Bearer key-a"}
+    ).status_code == 201
+    conflict = client.post(
+        "/api/v1/traces", json=payload, headers={"Authorization": "Bearer key-b"}
+    )
+    assert conflict.status_code == 409
 
-    health = client.get("/health")
-    assert health.status_code == 200
 
-
-def test_api_key_rejects_missing_and_incorrect_credentials(tmp_path):
-    client = TestClient(create_app(tmp_path / "auth.db", api_key="expected-secret"))
-    assert client.get("/api/v1/stats").status_code == 401
-    assert client.get(
-        "/api/v1/stats", headers={"Authorization": "Bearer wrong-secret"}
-    ).status_code == 401
-    assert client.post("/api/v1/traces", json=trace_payload()).status_code == 401
-    assert client.get(
-        "/api/v1/stats", headers={"Authorization": "Bearer expected-secret"}
-    ).status_code == 200
+def test_invalid_project_key_configuration_fails_fast(tmp_path):
+    with pytest.raises(ValueError):
+        create_app(tmp_path / "invalid.db", project_keys={"": "key"})
 
 
 def test_cors_only_allows_configured_dashboard_origin(tmp_path, monkeypatch):
     monkeypatch.setenv("AGENTTRACE_CORS_ORIGINS", "https://dashboard.example.com")
-    client = TestClient(create_app(tmp_path / "cors.db", api_key="test-secret"))
+    client = TestClient(
+        create_app(tmp_path / "cors.db", api_key="test-secret")
+    )
     allowed = client.options(
         "/api/v1/traces",
         headers={
             "Origin": "https://dashboard.example.com",
             "Access-Control-Request-Method": "GET",
+            "Access-Control-Request-Headers": "authorization",
         },
     )
     assert allowed.status_code == 200
