@@ -117,7 +117,7 @@ _MIGRATIONS: tuple[tuple[int, tuple[str, ...]], ...] = (
         """,
         "CREATE INDEX IF NOT EXISTS idx_user_sessions_user_expiry "
         "ON user_sessions(user_id, expires_at)",
-    )),,
+    )),
     (4, (
         """
         CREATE TABLE IF NOT EXISTS tenant_traces (
