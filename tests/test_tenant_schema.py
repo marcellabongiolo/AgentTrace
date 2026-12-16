@@ -21,7 +21,7 @@ def test_sqlite_tenant_schema_is_created_and_migration_is_idempotent(tmp_path):
             )
         }
 
-    assert versions == [(1,), (2,)]
+    assert versions == [(1,), (2,), (3,)]
     assert {
         "organizations",
         "users",
@@ -29,6 +29,7 @@ def test_sqlite_tenant_schema_is_created_and_migration_is_idempotent(tmp_path):
         "projects",
         "project_keys",
         "user_sessions",
+        "tenant_traces",
     }.issubset(tables)
 
 
