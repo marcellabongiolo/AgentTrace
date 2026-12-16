@@ -18,7 +18,7 @@ class ClientSessionAdapter:
 
 
 def test_sdk_exports_trace_into_api_and_sqlite(tmp_path):
-    app = create_app(tmp_path / "e2e.db")
+    app = create_app(tmp_path / "e2e.db", allow_anonymous=True)
     client = TestClient(app)
     tracer = AgentTrace(
         endpoint="http://testserver/api/v1/traces",
