@@ -7,7 +7,7 @@ from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
 
 
-_MIGRATIONS: tuple[tuple[int, str], ...] = (
+_MIGRATIONS: tuple[tuple[int, tuple[str, ...]], ...] = (
     (1, (
         """
         CREATE TABLE IF NOT EXISTS traces (
