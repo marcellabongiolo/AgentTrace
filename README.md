@@ -21,7 +21,7 @@ The project records **application-provided events, tool calls, metrics and error
 | Frontend | Next.js trace search, status filters, selection, refresh and span details |
 | Reliability | Request-order guards and explicit retry/timeout diagnostics |
 | Failure diagnostics | First divergence, tool/context evidence, baseline comparison and failure clustering |
-| Security | Dashboard login, revocable sessions and server-side read-only telemetry proxy |
+| Security | Dashboard login, revocable sessions, server-side read-only telemetry proxy, and an evolving tenant identity/RBAC foundation |
 | Quality | Python tests, React interaction tests, lint, typecheck and Docker CI |
 
 **Suggested portfolio demo:** Start the local stack, generate three sample executions, search for an agent, filter by status, open a trace and inspect its nested spans. The demo uses synthetic telemetry and does not need an AI provider key.
@@ -266,7 +266,7 @@ This repository is designed as a strong local/self-hosted MVP, not a multi-tenan
 
 - API-key authentication is optional and intentionally simple.
 - SQLite is appropriate for the local MVP; a production deployment would normally use a server database.
-- The browser dashboard does not receive API secrets; its Next.js server proxies read-only telemetry requests. Dashboard routes require a shared-password session. Public hosting additionally requires HTTPS, gateway rate limits and a private upstream API (see the security guide).
+- The browser dashboard does not receive API secrets; its Next.js server proxies read-only telemetry requests. Dashboard routes still use the legacy shared-password session. The new user-session and RBAC primitives are not yet wired into the dashboard or API; see the [user authentication foundation](docs/user-auth-foundation.md). Public hosting additionally requires HTTPS, gateway rate limits and a private upstream API (see the security guide).
 - OpenAI and Anthropic token-usage instrumentation is available as an explicit preview adapter; streaming and automatic framework instrumentation are not supported.
 - Prompt replay, distributed tracing backends, retention policies and automated guardrails are future extensions rather than implemented features.
 
