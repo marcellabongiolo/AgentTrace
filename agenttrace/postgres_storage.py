@@ -29,6 +29,80 @@ _MIGRATIONS: tuple[tuple[int, tuple[str, ...]], ...] = (
         "CREATE INDEX IF NOT EXISTS idx_traces_project_created "
         "ON traces(project, created_at DESC)",
     )),
+    (2, (
+        """
+        CREATE TABLE IF NOT EXISTS organizations (
+            id UUID PRIMARY KEY,
+            name TEXT NOT NULL,
+            slug TEXT NOT NULL UNIQUE,
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'suspended')),
+            created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS users (
+            id UUID PRIMARY KEY,
+            email_normalized TEXT NOT NULL UNIQUE,
+            password_hash TEXT,
+            status TEXT NOT NULL DEFAULT 'pending_verification'
+                CHECK (status IN ('pending_verification', 'active', 'disabled')),
+            email_verified_at TIMESTAMPTZ,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS organization_memberships (
+            organization_id UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+            user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            role TEXT NOT NULL CHECK (role IN ('owner', 'admin', 'member', 'viewer')),
+            status TEXT NOT NULL DEFAULT 'invited'
+                CHECK (status IN ('invited', 'active', 'suspended')),
+            created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (organization_id, user_id)
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS projects (
+            id UUID PRIMARY KEY,
+            organization_id UUID NOT NULL REFERENCES organizations(id) ON DELETE RESTRICT,
+            name TEXT NOT NULL,
+            slug TEXT NOT NULL,
+            environment TEXT NOT NULL DEFAULT 'production',
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'suspended', 'archived')),
+            created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE (organization_id, slug),
+            UNIQUE (organization_id, id)
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS project_keys (
+            id UUID PRIMARY KEY,
+            organization_id UUID NOT NULL,
+            project_id UUID NOT NULL,
+            key_prefix TEXT NOT NULL,
+            secret_hash TEXT NOT NULL UNIQUE,
+            scopes TEXT[] NOT NULL DEFAULT ARRAY['traces:write']::TEXT[],
+            created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            expires_at TIMESTAMPTZ,
+            revoked_at TIMESTAMPTZ,
+            last_used_at TIMESTAMPTZ,
+            FOREIGN KEY (organization_id, project_id)
+                REFERENCES projects(organization_id, id) ON DELETE CASCADE
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS idx_memberships_user "
+        "ON organization_memberships(user_id, status)",
+        "CREATE INDEX IF NOT EXISTS idx_projects_org_status "
+        "ON projects(organization_id, status)",
+        "CREATE INDEX IF NOT EXISTS idx_project_keys_project "
+        "ON project_keys(organization_id, project_id)",
+    )),
 )
 
 
