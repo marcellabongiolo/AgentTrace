@@ -203,6 +203,10 @@ Authorization: Bearer <key>
 
 The health endpoint remains public.
 
+## OpenAI and Anthropic usage (preview)
+
+The optional `wrap_llm_call` adapter records provider-reported input/output token counts for explicit sync or async SDK calls. Optional USD cost estimates use rates supplied by the application. It does not capture prompts or completions and does not monkey-patch provider SDKs. Streaming is not supported yet. See the [LLM usage instrumentation guide](docs/llm-usage-instrumentation.md).
+
 ## Telemetry model
 
 A **trace** represents one complete agent execution. A trace contains **spans**, and spans can contain:
