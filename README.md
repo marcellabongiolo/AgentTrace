@@ -239,6 +239,19 @@ The frontend suite includes component interaction tests using React Testing Libr
 
 GitHub Actions runs the Python matrix on 3.10, 3.11 and 3.12, validates the Next.js build and builds both Docker images.
 
+### Manual diagnostics validation
+
+The project maintainer reported successful completion of all five manual checks:
+
+- [x] Open the local dashboard and sign in.
+- [x] Generate three demo traces.
+- [x] Select the failed execution.
+- [x] Run **Analyze recent traces**.
+- [x] Verify divergence, context findings, retries, timeouts and failure clustering.
+
+The planned failure-diagnostics MVP is complete. This validation uses synthetic
+demo telemetry and does not establish production-scale performance or reliability.
+
 ## Security and deployment notes
 
 This repository is designed as a strong local/self-hosted MVP, not a multi-tenant production observability service.
