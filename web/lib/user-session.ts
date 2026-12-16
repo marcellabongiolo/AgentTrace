@@ -19,6 +19,7 @@ export function userAuthConfiguration() {
       !["http:", "https:"].includes(apiUrl.protocol) ||
       apiUrl.username ||
       apiUrl.password ||
+      apiUrl.pathname !== "/" ||
       apiUrl.search ||
       apiUrl.hash
     ) return null;
