@@ -144,3 +144,53 @@ def test_cors_only_allows_configured_dashboard_origin(tmp_path, monkeypatch):
         },
     )
     assert "access-control-allow-origin" not in blocked.headers
+
+
+
+def test_ingestion_redacts_secrets_before_persisting_trace(tmp_path):
+    client = TestClient(create_app(tmp_path / "redaction.db", allow_anonymous=True))
+    payload = trace_payload("redacted-trace")
+    payload["metadata"].update(
+        {
+            "api_key": "metadata-secret",
+            "environment": "test",
+        }
+    )
+    payload["spans"][0]["error"] = "Provider failed: Bearer bearer-secret-value"
+    payload["spans"][0]["events"][0]["message"] = (
+        "Request used sk-proj-1234567890abcdefghijkl"
+    )
+    payload["spans"][0]["events"][0]["attributes"].update(
+        {"password": "event-password", "region": "us-east"}
+    )
+    payload["spans"][0]["metrics"]["llm.input_tokens"] = 42
+
+    response = client.post("/api/v1/traces", json=payload)
+    assert response.status_code == 201
+
+    stored = client.get("/api/v1/traces/redacted-trace").json()
+    assert stored["metadata"]["api_key"] == "[REDACTED]"
+    assert stored["metadata"]["environment"] == "test"
+    assert stored["spans"][0]["error"] == "Provider failed: [REDACTED]"
+    assert stored["spans"][0]["events"][0]["message"] == (
+        "Request used [REDACTED]"
+    )
+    assert stored["spans"][0]["events"][0]["attributes"]["password"] == "[REDACTED]"
+    assert stored["spans"][0]["events"][0]["attributes"]["region"] == "us-east"
+    assert stored["spans"][0]["metrics"]["llm.input_tokens"] == 42
+
+
+def test_api_accepts_custom_redaction_patterns(tmp_path):
+    client = TestClient(
+        create_app(
+            tmp_path / "custom-redaction.db",
+            allow_anonymous=True,
+            redaction_patterns=[r"customer-[A-Z]{6}"],
+        )
+    )
+    payload = trace_payload("custom-redaction")
+    payload["metadata"]["customer_reference"] = "customer-ABCDEF"
+
+    assert client.post("/api/v1/traces", json=payload).status_code == 201
+    stored = client.get("/api/v1/traces/custom-redaction").json()
+    assert stored["metadata"]["customer_reference"] == "[REDACTED]"

@@ -207,6 +207,10 @@ The health endpoint remains public.
 
 The optional `wrap_llm_call` adapter records provider-reported input/output token counts for explicit sync or async SDK calls. Optional USD cost estimates use rates supplied by the application. It does not capture prompts or completions and does not monkey-patch provider SDKs. Streaming is not supported yet. See the [LLM usage instrumentation guide](docs/llm-usage-instrumentation.md).
 
+## Telemetry redaction
+
+The API recursively redacts common credentials from structured fields and free text before persisting ingested traces. Additional regular expressions can be configured with `AGENTTRACE_REDACTION_PATTERNS`. Redaction is defense in depth, not a guarantee that all sensitive data is detected; see the [data redaction guide](docs/data-redaction.md).
+
 ## Telemetry model
 
 A **trace** represents one complete agent execution. A trace contains **spans**, and spans can contain:
@@ -263,7 +267,7 @@ This repository is designed as a strong local/self-hosted MVP, not a multi-tenan
 - API-key authentication is optional and intentionally simple.
 - SQLite is appropriate for the local MVP; a production deployment would normally use a server database.
 - The browser dashboard does not receive API secrets; its Next.js server proxies read-only telemetry requests. Dashboard routes require a shared-password session. Public hosting additionally requires HTTPS, gateway rate limits and a private upstream API (see the security guide).
-- No provider-specific OpenAI, Anthropic, LangChain, CrewAI or AutoGen integration is claimed yet.
+- OpenAI and Anthropic token-usage instrumentation is available as an explicit preview adapter; streaming and automatic framework instrumentation are not supported.
 - Prompt replay, distributed tracing backends, retention policies and automated guardrails are future extensions rather than implemented features.
 
 ## Project structure
