@@ -22,6 +22,9 @@ class _TenantRepository:
     def _connection(self) -> Iterator[Any]:
         raise NotImplementedError
 
+    def _db_id(self, value: str) -> Any:
+        return value
+
     @staticmethod
     def _row_dict(row: Any) -> dict[str, Any]:
         result = dict(row)
@@ -44,7 +47,7 @@ class _TenantRepository:
                 VALUES ({p}, {p}, {p})
                 RETURNING id, name, slug, status, created_at, updated_at
                 """,
-                (organization_id, name.strip(), slug.strip().lower()),
+                (self._db_id(organization_id), name.strip(), slug.strip().lower()),
             ).fetchone()
         return self._row_dict(row)
 
@@ -67,7 +70,7 @@ class _TenantRepository:
                 VALUES ({p}, {p}, {p})
                 RETURNING id, email_normalized, status, created_at, updated_at
                 """,
-                (user_id, normalized_email, password_hash),
+                (self._db_id(user_id), normalized_email, password_hash),
             ).fetchone()
         return self._row_dict(row)
 
@@ -88,7 +91,7 @@ class _TenantRepository:
                 VALUES ({p}, {p}, {p}, {p})
                 RETURNING organization_id, user_id, role, status, created_at, updated_at
                 """,
-                (organization_id, user_id, role, status),
+                (self._db_id(organization_id), self._db_id(user_id), role, status),
             ).fetchone()
         return self._row_dict(row)
 
@@ -104,7 +107,7 @@ class _TenantRepository:
                 WHERE m.organization_id = {p}
                 ORDER BY u.email_normalized
                 """,
-                (organization_id,),
+                (self._db_id(organization_id),),
             ).fetchall()
         return [self._row_dict(row) for row in rows]
 
@@ -130,8 +133,8 @@ class _TenantRepository:
                           status, created_at, updated_at
                 """,
                 (
-                    project_id,
-                    organization_id,
+                    self._db_id(project_id),
+                    self._db_id(organization_id),
                     name.strip(),
                     slug.strip().lower(),
                     environment.strip().lower(),
@@ -151,7 +154,7 @@ class _TenantRepository:
                 FROM projects
                 WHERE organization_id = {p} AND id = {p}
                 """,
-                (organization_id, project_id),
+                (self._db_id(organization_id), self._db_id(project_id)),
             ).fetchone()
         return self._row_dict(row) if row else None
 
@@ -191,6 +194,12 @@ class PostgresTenantRepository(_TenantRepository):
     """Tenant repository backed by the application's pooled PostgreSQL store."""
 
     placeholder = "%s"
+
+    def _db_id(self, value: str) -> UUID:
+        try:
+            return UUID(str(value))
+        except (TypeError, ValueError, AttributeError) as exc:
+            raise ValueError("PostgreSQL tenant IDs must be valid UUIDs") from exc
 
     def __init__(self, store: Any) -> None:
         if not hasattr(store, "pool"):
