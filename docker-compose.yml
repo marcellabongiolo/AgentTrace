@@ -6,6 +6,7 @@ services:
       context: .
     environment:
       AGENTTRACE_DATABASE: /data/agenttrace.db
+      AGENTTRACE_DATABASE_URL: ${AGENTTRACE_DATABASE_URL:-}
       AGENTTRACE_CORS_ORIGINS: http://localhost:3000
       AGENTTRACE_API_KEY: ${AGENTTRACE_API_KEY:?Set AGENTTRACE_API_KEY before starting}
     ports:
