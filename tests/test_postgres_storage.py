@@ -57,9 +57,10 @@ def test_postgres_schema_migrations_are_recorded():
                     "projects",
                     "project_keys",
                     "user_sessions",
+                    "tenant_traces",
                 ],),
             ).fetchall()
-        assert [row["version"] for row in versions] >= [1, 2, 3]
+        assert [row["version"] for row in versions] >= [1, 2, 3, 4]
         assert {row["table_name"] for row in tenant_tables} == {
             "organizations",
             "users",
@@ -67,6 +68,7 @@ def test_postgres_schema_migrations_are_recorded():
             "projects",
             "project_keys",
             "user_sessions",
+            "tenant_traces",
         }
     finally:
         store.close()
