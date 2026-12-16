@@ -8,7 +8,6 @@ ownership or expose account-management endpoints.
 from __future__ import annotations
 
 import sqlite3
-from typing import Callable
 
 
 _SQLITE_MIGRATIONS: tuple[tuple[int, tuple[str, ...]], ...] = (
@@ -70,7 +69,7 @@ _SQLITE_MIGRATIONS: tuple[tuple[int, tuple[str, ...]], ...] = (
             project_id TEXT NOT NULL,
             key_prefix TEXT NOT NULL,
             secret_hash TEXT NOT NULL UNIQUE,
-            scopes_json TEXT NOT NULL DEFAULT '[\"traces:write\"]',
+            scopes_json TEXT NOT NULL DEFAULT '["traces:write"]',
             created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
             expires_at TEXT,
             revoked_at TEXT,
