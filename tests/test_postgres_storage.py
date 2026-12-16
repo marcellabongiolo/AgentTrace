@@ -89,7 +89,7 @@ def test_postgres_tenant_repository_scopes_project_listing():
         )
         user = repository.create_user(email, user_id=user_id)
         repository.add_member(organization["id"], user["id"], role="owner")
-        project = repository.create_project(
+        repository.create_project(
             organization["id"], "Tenant project", "project", project_id=project_id
         )
 
