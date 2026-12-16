@@ -8,7 +8,8 @@ from psycopg_pool import ConnectionPool
 
 
 _MIGRATIONS: tuple[tuple[int, str], ...] = (
-    (1, """
+    (1, (
+        """
         CREATE TABLE IF NOT EXISTS traces (
             trace_id TEXT NOT NULL,
             project TEXT NOT NULL DEFAULT 'default',
@@ -23,10 +24,11 @@ _MIGRATIONS: tuple[tuple[int, str], ...] = (
             created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
             PRIMARY KEY (project, trace_id)
         );
-        CREATE INDEX IF NOT EXISTS idx_traces_status ON traces(status);
-        CREATE INDEX IF NOT EXISTS idx_traces_project_created
-            ON traces(project, created_at DESC);
-    """),
+        """,
+        "CREATE INDEX IF NOT EXISTS idx_traces_status ON traces(status)",
+        "CREATE INDEX IF NOT EXISTS idx_traces_project_created "
+        "ON traces(project, created_at DESC)",
+    )),
 )
 
 
@@ -56,6 +58,7 @@ class PostgresTraceStore:
 
     def _initialize(self) -> None:
         with self.pool.connection() as connection:
+            connection.execute("SELECT pg_advisory_xact_lock(731942681)")
             connection.execute("""
                 CREATE TABLE IF NOT EXISTS schema_migrations (
                     version INTEGER PRIMARY KEY,
@@ -71,7 +74,8 @@ class PostgresTraceStore:
             for version, sql in _MIGRATIONS:
                 if version in applied:
                     continue
-                connection.execute(sql)
+                for statement in sql:
+                    connection.execute(statement)
                 connection.execute(
                     "INSERT INTO schema_migrations (version) VALUES (%s)",
                     (version,),
