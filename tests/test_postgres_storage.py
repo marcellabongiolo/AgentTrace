@@ -2,6 +2,8 @@ import os
 
 import pytest
 
+pytest.importorskip("psycopg")
+
 from agenttrace.postgres_storage import PostgresTraceStore
 
 
