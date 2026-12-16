@@ -231,6 +231,7 @@ def test_user_auth_api_login_lists_memberships_and_revokes_session(tmp_path):
         },
     )
     assert login.status_code == 200
+    assert login.headers["cache-control"] == "no-store"
     body = login.json()
     assert body["user"]["id"] == user["id"]
     assert "password_hash" not in body["user"]
@@ -239,6 +240,7 @@ def test_user_auth_api_login_lists_memberships_and_revokes_session(tmp_path):
 
     current = client.get("/api/v1/auth/me", headers=headers)
     assert current.status_code == 200
+    assert current.headers["cache-control"] == "no-store"
     assert current.json()["organizations"] == [
         {
             "id": organization["id"],
@@ -248,7 +250,9 @@ def test_user_auth_api_login_lists_memberships_and_revokes_session(tmp_path):
         }
     ]
 
-    assert client.post("/api/v1/auth/logout", headers=headers).json() == {"ok": True}
+    logout = client.post("/api/v1/auth/logout", headers=headers)
+    assert logout.json() == {"ok": True}
+    assert logout.headers["cache-control"] == "no-store"
     assert client.get("/api/v1/auth/me", headers=headers).status_code == 401
 
 
