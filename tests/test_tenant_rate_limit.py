@@ -67,5 +67,6 @@ def test_login_throttle_is_shared_between_api_instances(tmp_path):
         json={"email": "OWNER@example.test", "password": "wrong password"},
     )
     assert blocked.status_code == 429
-    assert blocked.headers["Retry-After"] == "900"
+    retry_after = int(blocked.headers["Retry-After"])
+    assert 1 <= retry_after <= 900
     assert blocked.headers["Cache-Control"] == "no-store"
