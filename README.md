@@ -37,7 +37,7 @@ The project records **application-provided events, tool calls, metrics and error
 - Optional bearer API-key protection.
 - Next.js + TypeScript dashboard connected to the live API.
 - Individual user login through the backend session API, with an HttpOnly cookie and an account page listing active organization memberships.
-- Tenant-owned telemetry storage with organization/project composite keys in SQLite and PostgreSQL ([storage boundary](docs/tenant-telemetry-storage.md)); authenticated, membership-checked tenant read endpoints ([API authorization](docs/tenant-telemetry-api.md)); hashed project ingestion keys and tenant-scoped writes ([key and ingestion guide](docs/tenant-project-keys-and-ingestion.md)).
+- Tenant-owned telemetry storage with organization/project composite keys in SQLite and PostgreSQL ([storage boundary](docs/tenant-telemetry-storage.md)); authenticated, membership-checked tenant read endpoints ([API authorization](docs/tenant-telemetry-api.md)); hashed project ingestion keys and tenant-scoped writes ([key and ingestion guide](docs/tenant-project-keys-and-ingestion.md)). Authenticated members can list active organization projects ([project listing API](docs/tenant-project-list-api.md)).
 - Trace/span tree with events, metrics, status and latency.
 - Python unit, API, persistence and end-to-end integration tests.
 - Vitest tests for dashboard filtering, request ordering and React interactions (search, selection, refresh and errors).

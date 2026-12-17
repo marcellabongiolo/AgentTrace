@@ -224,6 +224,24 @@ def create_app(
             raise HTTPException(status_code=404, detail="Project not found")
         return organization_id, project_id
 
+    @app.get("/api/v1/organizations/{organization_id}/projects")
+    def list_tenant_projects(
+        organization_id: str, user: User, response: Response
+    ) -> list[dict]:
+        repository = app.state.tenant_repository
+        organization = repository.get_organization(organization_id)
+        if not organization or organization["status"] != "active":
+            raise HTTPException(status_code=404, detail="Organization not found")
+        membership = repository.get_membership(organization_id, user["id"])
+        if not has_permission(membership, "traces:read"):
+            raise HTTPException(status_code=403, detail="Organization access denied")
+        response.headers["Cache-Control"] = "no-store"
+        return [
+            project
+            for project in repository.list_projects(organization_id)
+            if project["status"] == "active"
+        ]
+
     @app.get("/api/v1/organizations/{organization_id}/projects/{project_id}/traces")
     def list_tenant_traces(
         organization_id: str,
