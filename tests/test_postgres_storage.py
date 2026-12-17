@@ -60,7 +60,6 @@ def test_postgres_schema_migrations_are_recorded():
                     "tenant_traces",
                     "audit_events",
                     "organization_invitations",
-            "auth_rate_limit_buckets",
                     "auth_rate_limit_buckets",
                 ],),
             ).fetchall()
@@ -75,6 +74,7 @@ def test_postgres_schema_migrations_are_recorded():
             "tenant_traces",
             "audit_events",
             "organization_invitations",
+            "auth_rate_limit_buckets",
         }
     finally:
         store.close()
