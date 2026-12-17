@@ -98,3 +98,39 @@ def test_audit_repository_paginates_by_id_and_validates_limit(tmp_path):
         organization["id"], limit=2, before_id=page[-1]["id"]
     )
     assert [item["resource_id"] for item in next_page] == ["0"]
+
+
+
+def test_authentication_success_failure_and_logout_are_audited_without_secrets(tmp_path):
+    app = create_app(tmp_path / "audit-auth.db", allow_anonymous=True)
+    organization, _ = _owner(app, "auth-owner@example.test")
+    client = TestClient(app)
+
+    failed = client.post(
+        "/api/v1/auth/login",
+        json={"email": "auth-owner@example.test", "password": "wrong password"},
+    )
+    assert failed.status_code == 401
+
+    login = client.post(
+        "/api/v1/auth/login",
+        json={
+            "email": "auth-owner@example.test",
+            "password": "correct horse battery staple",
+        },
+    )
+    assert login.status_code == 200
+    token = login.json()["session_token"]
+    logout = client.post(
+        "/api/v1/auth/logout", headers={"X-AgentTrace-Session": token}
+    )
+    assert logout.status_code == 200
+
+    events = app.state.tenant_audit.list_events(organization["id"], limit=20)
+    event_types = [item["event_type"] for item in events]
+    assert event_types.count("auth.login_failed") == 1
+    assert event_types.count("auth.login_succeeded") == 1
+    assert event_types.count("auth.logout") == 1
+    assert all(token not in str(item) for item in events)
+    assert all("password" not in str(item).lower() for item in events)
+    assert all("email" not in item["metadata"] for item in events)
