@@ -37,7 +37,7 @@ The project records **application-provided events, tool calls, metrics and error
 - Optional bearer API-key protection.
 - Next.js + TypeScript dashboard connected to the live API.
 - Individual user login through the backend session API, with an HttpOnly cookie and an account page listing active organization memberships.
-- Tenant-owned telemetry storage with organization/project composite keys in SQLite and PostgreSQL ([storage boundary](docs/tenant-telemetry-storage.md)); authenticated, membership-checked tenant read endpoints ([API authorization](docs/tenant-telemetry-api.md)); hashed project ingestion keys and tenant-scoped writes ([key and ingestion guide](docs/tenant-project-keys-and-ingestion.md)). Authenticated members can list active organization projects ([project listing API](docs/tenant-project-list-api.md)). The authenticated dashboard workspace now selects organizations/projects and reads tenant-scoped traces through a server-side session proxy. Owners/admins can manage project ingestion keys from `/keys`; the UI displays each raw secret only once. See the [tenant workspace guide](docs/tenant-dashboard-workspace.md) and [project key guide](docs/tenant-project-keys-and-ingestion.md).
+- Tenant-owned telemetry storage with organization/project composite keys in SQLite and PostgreSQL ([storage boundary](docs/tenant-telemetry-storage.md)); authenticated, membership-checked tenant read endpoints ([API authorization](docs/tenant-telemetry-api.md)); hashed project ingestion keys and tenant-scoped writes ([key and ingestion guide](docs/tenant-project-keys-and-ingestion.md)). Authenticated members can list active organization projects ([project listing API](docs/tenant-project-list-api.md)). The authenticated dashboard workspace now selects organizations/projects and reads tenant-scoped traces through a server-side session proxy. Owners/admins can manage project ingestion keys from `/keys`; the UI displays each raw secret only once. The organization audit API records key creation/revocation and tenant trace ingestion ([audit guide](docs/tenant-audit-events.md)). See the [tenant workspace guide](docs/tenant-dashboard-workspace.md) and [project key guide](docs/tenant-project-keys-and-ingestion.md).
 - Trace/span tree with events, metrics, status and latency.
 - Python unit, API, persistence and end-to-end integration tests.
 - Vitest tests for dashboard filtering, request ordering and React interactions (search, selection, refresh and errors).
@@ -271,7 +271,7 @@ This repository is designed as a strong local/self-hosted MVP, not a multi-tenan
 
 - API-key authentication is optional and intentionally simple.
 - SQLite is appropriate for the local MVP; a production deployment would normally use a server database.
-- The browser dashboard does not receive API secrets; its Next.js server proxies read-only telemetry requests. Individual user login uses persistent backend sessions. Tenant telemetry reads require an active session and organization membership; tenant ingestion uses hashed, project-scoped credentials. The dashboard includes tenant project selection and owner/admin project-key management UI. See the [user authentication foundation](docs/user-auth-foundation.md), [tenant read API](docs/tenant-telemetry-api.md) and [tenant ingestion guide](docs/tenant-project-keys-and-ingestion.md). Public hosting additionally requires HTTPS, rate limits, audit logging and a private upstream API (see the security guide).
+- The browser dashboard does not receive API secrets; its Next.js server proxies read-only telemetry requests. Individual user login uses persistent backend sessions. Tenant telemetry reads require an active session and organization membership; tenant ingestion uses hashed, project-scoped credentials. The dashboard includes tenant project selection and owner/admin project-key management UI. See the [user authentication foundation](docs/user-auth-foundation.md), [tenant read API](docs/tenant-telemetry-api.md) and [tenant ingestion guide](docs/tenant-project-keys-and-ingestion.md). Public hosting additionally requires HTTPS, distributed rate limits, broader audit coverage and a private upstream API (see the security guide).
 - OpenAI and Anthropic token-usage instrumentation is available as an explicit preview adapter; streaming and automatic framework instrumentation are not supported.
 - Prompt replay, distributed tracing backends, retention policies and automated guardrails are future extensions rather than implemented features.
 
@@ -334,7 +334,7 @@ The most useful files to inspect are [`agenttrace/sdk.py`](agenttrace/sdk.py) fo
 
 ## Roadmap
 
-Possible next steps include OpenTelemetry adapters, retention controls, invitations, audit events, quotas, billing and optional framework integrations.
+Possible next steps include OpenTelemetry adapters, retention controls, invitations, broader audit coverage, quotas, billing and optional framework integrations.
 
 ## License
 
