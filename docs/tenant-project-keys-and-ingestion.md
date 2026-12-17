@@ -56,8 +56,9 @@ and continue to write only to the legacy trace store.
 - Redaction runs before tenant telemetry persistence.
 - The project key hash uses SHA-256 and is compared with constant-time
   `hmac.compare_digest` after locating the key record by its embedded UUID.
-- This increment does not provide key listing, rotation workflows, rate limits,
-  audit events, quotas, retention, signup/invitations or billing.
+- The authenticated dashboard provides project key listing, creation and revocation at `/keys`; raw secrets appear only in the creation response and are shown once in the UI. The list endpoint deliberately selects metadata only and never reads or returns `secret_hash`.
+- Dashboard write requests are same-origin checked by the Next.js proxy before forwarding. FastAPI still performs the authoritative session, membership, project and role checks.
+- Automated key rotation, rate limits, audit events, quotas, retention, signup/invitations and billing are not implemented.
 - SQLite and PostgreSQL paths share the repository interface; PostgreSQL
   integration coverage requires `AGENTTRACE_TEST_POSTGRES_URL`.
 

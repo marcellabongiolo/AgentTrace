@@ -18,6 +18,7 @@ from .tenant_auth import AuthenticationError, TenantAuthService, has_permission
 from .tenant_repository import SQLiteTenantRepository
 from .tenant_telemetry import TenantTelemetryRepository
 from .tenant_keys import ProjectKeyError, TenantProjectKeyService
+from .tenant_key_listing import list_project_keys
 
 
 class LoginPayload(BaseModel):
@@ -303,6 +304,21 @@ def create_app(
             "expires_at": record["expires_at"],
             "secret": raw_key,
         }
+
+    @app.get("/api/v1/organizations/{organization_id}/projects/{project_id}/keys")
+    def list_tenant_project_keys(
+        organization_id: str,
+        project_id: str,
+        user: User,
+        response: Response,
+    ) -> list[dict]:
+        authorize_tenant_project(
+            user, organization_id, project_id, permission="keys:manage"
+        )
+        response.headers["Cache-Control"] = "no-store"
+        return list_project_keys(
+            app.state.tenant_repository, organization_id, project_id
+        )
 
     @app.delete(
         "/api/v1/organizations/{organization_id}/projects/{project_id}/keys/{key_id}"
