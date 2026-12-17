@@ -7,7 +7,7 @@ table. The initial increment captures:
 - successful tenant trace ingestion;
 - successful login, failed login attempts for known active organization members, and logout;
 - organization membership role and status changes;
-- organization invitation creation and acceptance.
+- organization invitation creation, revocation and acceptance.
 
 Each event is scoped to an organization and may include project, actor, resource,
 a small structured metadata object and creation time. Raw project secrets,
@@ -30,6 +30,7 @@ ordered newest first and paginated using the last returned numeric event ID as
 ## Organization invitations
 
 - `POST /api/v1/organizations/{organization_id}/invitations` creates an invitation for an email address. Requires `members:manage`; only owners may invite administrators. The raw token is returned once and only its SHA-256 hash is persisted. The default validity is seven days; callers may request 1–720 hours.
+- `DELETE /api/v1/organizations/{organization_id}/invitations/{invitation_id}` revokes a pending invitation; requires `members:manage`.
 - `POST /api/v1/invitations/accept` requires an authenticated active user session. The account email must match the invitation email; acceptance creates an active membership and is single-use. Expired, revoked, mismatched, or already-used tokens are rejected.
 - The invitation token must be delivered to the invitee by the caller. This increment does not send email and does not create or activate user accounts. Invitees must already have an active account.
 
