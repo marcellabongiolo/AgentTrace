@@ -32,7 +32,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (
     (req.method === "POST" && !isOrganizationCollection && !isProjectCollection && !isKeyCollection) ||
     (req.method === "DELETE" && !isKeyItem) ||
-    (req.method === "GET" && (isOrganizationCollection || isProjectCollection || isKeyItem))
+    (req.method === "GET" && (isOrganizationCollection || isKeyItem))
   ) return res.status(405).json({ error: "Method not allowed" });
   if (req.method !== "GET" && !requestOriginMatches(req.headers)) return res.status(403).json({ error: "Invalid request origin" });
   const token = req.cookies?.[USER_COOKIE];
@@ -41,7 +41,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const config = userAuthConfiguration();
   if (!config) return res.status(503).json({ error: "Tenant API unavailable" });
   const query = new URLSearchParams();
-  if (typeof req.query.limit === "string" && /^[1-9]\\d{0,2}$/.test(req.query.limit)) query.set("limit", req.query.limit);
+  if (typeof req.query.limit === "string" && /^[1-9]\d{0,2}$/.test(req.query.limit)) query.set("limit", req.query.limit);
   if (typeof req.query.status === "string" && ["ok", "error", "running", "success"].includes(req.query.status)) query.set("status", req.query.status);
   const url = new URL(path, config.apiBase);
   url.search = query.toString();
