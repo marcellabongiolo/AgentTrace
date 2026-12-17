@@ -190,10 +190,22 @@ def create_app(
                 payload.email, payload.password
             )
         except AuthenticationError as exc:
+            target = app.state.tenant_repository.get_user_by_email(payload.email)
+            if target:
+                for organization in app.state.tenant_repository.list_user_organizations(target["id"]):
+                    app.state.tenant_audit.record(
+                        organization["id"], "auth.login_failed", "user_account",
+                        resource_id=target["id"], metadata={"reason": "invalid_credentials"},
+                    )
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Invalid email or password",
             ) from exc
+        for organization in app.state.tenant_repository.list_user_organizations(user["id"]):
+            app.state.tenant_audit.record(
+                organization["id"], "auth.login_succeeded", "user_session",
+                actor_user_id=user["id"], metadata={"method": "credentials"},
+            )
         return {"user": user, "session_token": session_token}
 
     @app.get("/api/v1/auth/me")
@@ -208,6 +220,13 @@ def create_app(
         session_token: Annotated[str | None, Header(alias="X-AgentTrace-Session")] = None,
     ) -> dict[str, bool]:
         response.headers["Cache-Control"] = "no-store"
+        user = app.state.tenant_auth.resolve_session(session_token)
+        if user:
+            for organization in app.state.tenant_repository.list_user_organizations(user["id"]):
+                app.state.tenant_audit.record(
+                    organization["id"], "auth.logout", "user_session",
+                    actor_user_id=user["id"],
+                )
         app.state.tenant_auth.revoke_session(session_token)
         return {"ok": True}
 
