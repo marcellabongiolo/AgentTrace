@@ -6,6 +6,8 @@ from typing import Annotated
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Response, status
 from fastapi.middleware.cors import CORSMiddleware
+from datetime import datetime
+
 from pydantic import BaseModel, Field
 
 from .diagnostic_report import diagnostic_report
@@ -15,11 +17,17 @@ from .storage import TraceStore
 from .tenant_auth import AuthenticationError, TenantAuthService, has_permission
 from .tenant_repository import SQLiteTenantRepository
 from .tenant_telemetry import TenantTelemetryRepository
+from .tenant_keys import ProjectKeyError, TenantProjectKeyService
 
 
 class LoginPayload(BaseModel):
     email: str = Field(min_length=3, max_length=320)
     password: str = Field(min_length=1, max_length=1024)
+
+
+class ProjectKeyPayload(BaseModel):
+    scopes: list[str] = Field(default_factory=lambda: ["traces:write"])
+    expires_at: datetime | None = None
 
 
 def _create_store(database_url: str | None, database_path: str | Path | None):
@@ -112,6 +120,7 @@ def create_app(
         app.state.tenant_repository = SQLiteTenantRepository(app.state.store)
     app.state.tenant_auth = TenantAuthService(app.state.tenant_repository)
     app.state.tenant_telemetry = TenantTelemetryRepository(app.state.store)
+    app.state.project_keys = TenantProjectKeyService(app.state.tenant_repository)
     if callable(getattr(app.state.store, "close", None)):
         app.add_event_handler("shutdown", app.state.store.close)
 
@@ -127,7 +136,7 @@ def create_app(
         CORSMiddleware,
         allow_origins=origins,
         allow_credentials=False,
-        allow_methods=["GET", "POST", "OPTIONS"],
+        allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
         allow_headers=["Authorization", "Content-Type", "X-AgentTrace-Session"],
     )
 
@@ -200,14 +209,15 @@ def create_app(
         return {"ok": True}
 
     def authorize_tenant_project(
-        user: dict, organization_id: str, project_id: str
+        user: dict, organization_id: str, project_id: str,
+        permission: str = "traces:read",
     ) -> tuple[str, str]:
         repository = app.state.tenant_repository
         organization = repository.get_organization(organization_id)
         membership = repository.get_membership(organization_id, user["id"])
         if not organization or organization["status"] != "active":
             raise HTTPException(status_code=404, detail="Project not found")
-        if not has_permission(membership, "traces:read"):
+        if not has_permission(membership, permission):
             raise HTTPException(status_code=403, detail="Organization access denied")
         project = repository.get_project(organization_id, project_id)
         if not project or project["status"] != "active":
@@ -243,6 +253,72 @@ def create_app(
     ) -> dict:
         org_id, proj_id = authorize_tenant_project(user, organization_id, project_id)
         return app.state.tenant_telemetry.stats(org_id, proj_id)
+
+    @app.post(
+        "/api/v1/organizations/{organization_id}/projects/{project_id}/keys",
+        status_code=status.HTTP_201_CREATED,
+    )
+    def create_tenant_project_key(
+        organization_id: str,
+        project_id: str,
+        payload: ProjectKeyPayload,
+        user: User,
+        response: Response,
+    ) -> dict:
+        authorize_tenant_project(
+            user, organization_id, project_id, permission="keys:manage"
+        )
+        try:
+            record, raw_key = app.state.project_keys.issue(
+                organization_id,
+                project_id,
+                scopes=payload.scopes,
+                expires_at=payload.expires_at,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        response.headers["Cache-Control"] = "no-store"
+        return {
+            "id": record["id"],
+            "key_prefix": record["key_prefix"],
+            "scopes": record["scopes"],
+            "expires_at": record["expires_at"],
+            "secret": raw_key,
+        }
+
+    @app.delete(
+        "/api/v1/organizations/{organization_id}/projects/{project_id}/keys/{key_id}"
+    )
+    def revoke_tenant_project_key(
+        organization_id: str, project_id: str, key_id: str, user: User
+    ) -> dict[str, bool]:
+        authorize_tenant_project(
+            user, organization_id, project_id, permission="keys:manage"
+        )
+        revoked = app.state.project_keys.revoke(
+            organization_id, project_id, key_id
+        )
+        if not revoked:
+            raise HTTPException(status_code=404, detail="Project key not found")
+        return {"revoked": True}
+
+    @app.post("/api/v1/tenant/traces", status_code=status.HTTP_201_CREATED)
+    def ingest_tenant_trace(
+        trace: TracePayload,
+        authorization: Annotated[str | None, Header()] = None,
+    ) -> dict[str, str]:
+        scheme, separator, raw_key = (authorization or "").partition(" ")
+        if not separator or scheme.lower() != "bearer":
+            raise HTTPException(status_code=401, detail="Valid project key required")
+        try:
+            scope = app.state.project_keys.authenticate(raw_key)
+        except ProjectKeyError as exc:
+            raise HTTPException(status_code=401, detail="Invalid project key") from exc
+        sanitized_trace = app.state.redactor.redact(trace.model_dump())
+        app.state.tenant_telemetry.save_trace(
+            scope["organization_id"], scope["project_id"], sanitized_trace
+        )
+        return {"trace_id": trace.trace_id, "status": "stored"}
 
     @app.post("/api/v1/traces", status_code=status.HTTP_201_CREATED)
     def ingest_trace(trace: TracePayload, project: Project) -> dict[str, str]:

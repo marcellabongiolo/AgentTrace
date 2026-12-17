@@ -37,7 +37,7 @@ The project records **application-provided events, tool calls, metrics and error
 - Optional bearer API-key protection.
 - Next.js + TypeScript dashboard connected to the live API.
 - Individual user login through the backend session API, with an HttpOnly cookie and an account page listing active organization memberships.
-- Tenant-owned telemetry storage with organization/project composite keys in SQLite and PostgreSQL ([storage boundary](docs/tenant-telemetry-storage.md)); authenticated, membership-checked tenant read endpoints ([API authorization](docs/tenant-telemetry-api.md)).
+- Tenant-owned telemetry storage with organization/project composite keys in SQLite and PostgreSQL ([storage boundary](docs/tenant-telemetry-storage.md)); authenticated, membership-checked tenant read endpoints ([API authorization](docs/tenant-telemetry-api.md)); hashed project ingestion keys and tenant-scoped writes ([key and ingestion guide](docs/tenant-project-keys-and-ingestion.md)).
 - Trace/span tree with events, metrics, status and latency.
 - Python unit, API, persistence and end-to-end integration tests.
 - Vitest tests for dashboard filtering, request ordering and React interactions (search, selection, refresh and errors).
@@ -271,7 +271,7 @@ This repository is designed as a strong local/self-hosted MVP, not a multi-tenan
 
 - API-key authentication is optional and intentionally simple.
 - SQLite is appropriate for the local MVP; a production deployment would normally use a server database.
-- The browser dashboard does not receive API secrets; its Next.js server proxies read-only telemetry requests. Individual user login now uses persistent backend sessions and the account page lists active organization memberships. Telemetry routes still use the legacy shared-password session and are not tenant-scoped; see the [user authentication foundation](docs/user-auth-foundation.md). Public hosting additionally requires HTTPS, gateway rate limits and a private upstream API (see the security guide).
+- The browser dashboard does not receive API secrets; its Next.js server proxies read-only telemetry requests. Individual user login uses persistent backend sessions. Tenant telemetry reads require an active session and organization membership; tenant ingestion uses hashed, project-scoped credentials. The dashboard still needs a tenant project selector and project-key management UI. See the [user authentication foundation](docs/user-auth-foundation.md), [tenant read API](docs/tenant-telemetry-api.md) and [tenant ingestion guide](docs/tenant-project-keys-and-ingestion.md). Public hosting additionally requires HTTPS, rate limits, audit logging and a private upstream API (see the security guide).
 - OpenAI and Anthropic token-usage instrumentation is available as an explicit preview adapter; streaming and automatic framework instrumentation are not supported.
 - Prompt replay, distributed tracing backends, retention policies and automated guardrails are future extensions rather than implemented features.
 

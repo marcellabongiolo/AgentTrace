@@ -385,3 +385,70 @@ def test_tenant_telemetry_api_rejects_inactive_membership(tmp_path):
         f"/api/v1/organizations/{org['id']}/projects/{project['id']}/traces"
     )
     assert client.get(url, headers=headers).status_code == 403
+
+
+
+def test_tenant_project_key_issues_once_ingests_redacted_trace_and_revokes(tmp_path):
+    app = create_app(tmp_path / "tenant-ingestion.db", allow_anonymous=True)
+    org, project, _ = _create_tenant_reader(app, "key-owner@example.test", "owner")
+    client = TestClient(app)
+    session = _tenant_session(client, "key-owner@example.test")
+    base = f"/api/v1/organizations/{org['id']}/projects/{project['id']}"
+
+    issued = client.post(f"{base}/keys", headers=session, json={})
+    assert issued.status_code == 201
+    assert issued.headers["cache-control"] == "no-store"
+    body = issued.json()
+    secret = body["secret"]
+    assert secret.startswith("atp_")
+    assert "secret_hash" not in body
+
+    stored_key = app.state.tenant_repository.get_project_key(body["id"])
+    assert stored_key["secret_hash"] != secret
+    assert stored_key["key_prefix"] == body["key_prefix"]
+
+    payload = trace_payload("tenant-ingested")
+    payload["metadata"]["api_key"] = "must-not-persist"
+    ingested = client.post(
+        "/api/v1/tenant/traces",
+        json=payload,
+        headers={"Authorization": f"Bearer {secret}"},
+    )
+    assert ingested.status_code == 201
+    assert ingested.json()["trace_id"] == "tenant-ingested"
+
+    stored = app.state.tenant_telemetry.get_trace(
+        org["id"], project["id"], "tenant-ingested"
+    )
+    assert stored["metadata"]["api_key"] == "[REDACTED]"
+    assert app.state.store.get_trace("tenant-ingested") is None
+
+    revoked = client.delete(f"{base}/keys/{body['id']}", headers=session)
+    assert revoked.status_code == 200
+    rejected = client.post(
+        "/api/v1/tenant/traces",
+        json=trace_payload("after-revocation"),
+        headers={"Authorization": f"Bearer {secret}"},
+    )
+    assert rejected.status_code == 401
+
+
+def test_tenant_project_key_management_requires_owner_or_admin(tmp_path):
+    app = create_app(tmp_path / "tenant-key-role.db", allow_anonymous=True)
+    org, project, _ = _create_tenant_reader(app, "read-only@example.test", "member")
+    client = TestClient(app)
+    headers = _tenant_session(client, "read-only@example.test")
+    base = f"/api/v1/organizations/{org['id']}/projects/{project['id']}"
+    response = client.post(f"{base}/keys", headers=headers, json={})
+    assert response.status_code == 403
+
+
+def test_tenant_ingestion_rejects_missing_and_invalid_project_keys(tmp_path):
+    client = TestClient(create_app(tmp_path / "tenant-key-auth.db", allow_anonymous=True))
+    payload = trace_payload("no-tenant-key")
+    assert client.post("/api/v1/tenant/traces", json=payload).status_code == 401
+    assert client.post(
+        "/api/v1/tenant/traces",
+        json=payload,
+        headers={"Authorization": "Bearer atp_not-a-valid-key"},
+    ).status_code == 401
