@@ -365,14 +365,11 @@ def test_tenant_telemetry_api_blocks_cross_organization_access(tmp_path):
     assert mismatched_project.status_code == 404
 
 
-def test_tenant_telemetry_api_rejects_inactive_membership_and_suspended_project(tmp_path):
+def test_tenant_telemetry_api_rejects_inactive_membership(tmp_path):
     app = create_app(tmp_path / "tenant-inactive-api.db", allow_anonymous=True)
     org, project, user = _create_tenant_reader(app, "inactive@example.test")
     client = TestClient(app)
     headers = _tenant_session(client, "inactive@example.test")
-    app.state.tenant_repository.add_member(
-        org["id"], user["id"], role="member", status="suspended"
-    ) if False else None
     connection = app.state.store._connect()
     try:
         with connection:
