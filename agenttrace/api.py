@@ -291,6 +291,31 @@ def create_app(
             "expires_at": invitation["expires_at"], "token": raw_token,
         }
 
+    @app.delete(
+        "/api/v1/organizations/{organization_id}/invitations/{invitation_id}"
+    )
+    def revoke_organization_invitation(
+        organization_id: str, invitation_id: str, user: User, response: Response
+    ) -> dict[str, bool]:
+        repository = app.state.tenant_repository
+        organization = repository.get_organization(organization_id)
+        if not organization or organization["status"] != "active":
+            raise HTTPException(status_code=404, detail="Organization not found")
+        membership = repository.get_membership(organization_id, user["id"])
+        if not has_permission(membership, "members:manage"):
+            raise HTTPException(status_code=403, detail="Organization access denied")
+        revoked = repository.revoke_invitation(
+            organization_id, invitation_id, datetime.now(timezone.utc)
+        )
+        if not revoked:
+            raise HTTPException(status_code=404, detail="Pending invitation not found")
+        app.state.tenant_audit.record(
+            organization_id, "organization_invitation.revoked", "organization_invitation",
+            actor_user_id=user["id"], resource_id=invitation_id,
+        )
+        response.headers["Cache-Control"] = "no-store"
+        return {"revoked": True}
+
     @app.post("/api/v1/invitations/accept")
     def accept_organization_invitation(
         payload: AcceptInvitationPayload, user: User, response: Response
