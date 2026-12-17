@@ -279,6 +279,112 @@ class _TenantRepository:
                 (self._db_timestamp(now), token_hash),
             )
 
+
+    def create_project_key(
+        self,
+        organization_id: str,
+        project_id: str,
+        key_id: str,
+        key_prefix: str,
+        secret_hash: str,
+        scopes: list[str],
+        expires_at: Any = None,
+    ) -> dict[str, Any]:
+        p = self.placeholder
+        scopes_value = scopes if self.placeholder == "%s" else __import__("json").dumps(scopes)
+        with self._connection() as connection:
+            if self.placeholder == "%s":
+                row = connection.execute(
+                    f"""
+                    INSERT INTO project_keys
+                        (id, organization_id, project_id, key_prefix, secret_hash, scopes, expires_at)
+                    VALUES ({p}, {p}, {p}, {p}, {p}, {p}, {p})
+                    RETURNING id, organization_id, project_id, key_prefix, scopes,
+                              created_at, expires_at, revoked_at, last_used_at
+                    """,
+                    (self._db_id(key_id), self._db_id(organization_id),
+                     self._db_id(project_id), key_prefix, secret_hash,
+                     scopes_value, self._db_timestamp(expires_at)),
+                ).fetchone()
+            else:
+                row = connection.execute(
+                    f"""
+                    INSERT INTO project_keys
+                        (id, organization_id, project_id, key_prefix, secret_hash, scopes_json, expires_at)
+                    VALUES ({p}, {p}, {p}, {p}, {p}, {p}, {p})
+                    RETURNING id, organization_id, project_id, key_prefix, scopes_json AS scopes,
+                              created_at, expires_at, revoked_at, last_used_at
+                    """,
+                    (key_id, organization_id, project_id, key_prefix, secret_hash,
+                     scopes_value, self._db_timestamp(expires_at)),
+                ).fetchone()
+        result = self._row_dict(row)
+        if isinstance(result.get("scopes"), str):
+            import json
+            result["scopes"] = json.loads(result["scopes"])
+        return result
+
+    def get_project_key(self, key_id: str) -> dict[str, Any] | None:
+        p = self.placeholder
+        with self._connection() as connection:
+            if self.placeholder == "%s":
+                row = connection.execute(
+                    f"""
+                    SELECT k.id, k.organization_id, k.project_id, k.key_prefix,
+                           k.secret_hash, k.scopes, k.expires_at, k.revoked_at,
+                           o.status AS organization_status, p.status AS project_status
+                    FROM project_keys AS k
+                    JOIN organizations AS o ON o.id = k.organization_id
+                    JOIN projects AS p ON p.id = k.project_id
+                    WHERE k.id = {p}
+                    """,
+                    (self._db_id(key_id),),
+                ).fetchone()
+            else:
+                row = connection.execute(
+                    f"""
+                    SELECT k.id, k.organization_id, k.project_id, k.key_prefix,
+                           k.secret_hash, k.scopes_json AS scopes, k.expires_at, k.revoked_at,
+                           o.status AS organization_status, p.status AS project_status
+                    FROM project_keys AS k
+                    JOIN organizations AS o ON o.id = k.organization_id
+                    JOIN projects AS p ON p.id = k.project_id
+                    WHERE k.id = {p}
+                    """,
+                    (key_id,),
+                ).fetchone()
+        if not row:
+            return None
+        result = self._row_dict(row)
+        if isinstance(result.get("scopes"), str):
+            import json
+            result["scopes"] = json.loads(result["scopes"])
+        return result
+
+    def mark_project_key_used(self, key_id: str, now: Any) -> None:
+        p = self.placeholder
+        with self._connection() as connection:
+            connection.execute(
+                f"UPDATE project_keys SET last_used_at = {p} WHERE id = {p}",
+                (self._db_timestamp(now), self._db_id(key_id)),
+            )
+
+    def revoke_project_key(
+        self, organization_id: str, project_id: str, key_id: str, now: Any
+    ) -> bool:
+        p = self.placeholder
+        with self._connection() as connection:
+            cursor = connection.execute(
+                f"""
+                UPDATE project_keys SET revoked_at = {p}
+                WHERE organization_id = {p} AND project_id = {p}
+                  AND id = {p} AND revoked_at IS NULL
+                """,
+                (self._db_timestamp(now), self._db_id(organization_id),
+                 self._db_id(project_id), self._db_id(key_id)),
+            )
+            return cursor.rowcount == 1
+
     def _db_timestamp(self, value: Any) -> Any:
         return value.isoformat() if hasattr(value, "isoformat") else value
 
