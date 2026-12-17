@@ -157,6 +157,18 @@ _SQLITE_MIGRATIONS: tuple[tuple[int, tuple[str, ...]], ...] = (
         "CREATE INDEX IF NOT EXISTS idx_org_invitations_email "
         "ON organization_invitations(email_normalized, expires_at)",
     )),
+    (6, (
+        """
+        CREATE TABLE IF NOT EXISTS auth_rate_limit_buckets (
+            bucket_key TEXT PRIMARY KEY,
+            window_started_at INTEGER NOT NULL,
+            attempt_count INTEGER NOT NULL CHECK (attempt_count > 0),
+            updated_at INTEGER NOT NULL
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS idx_auth_rate_limit_updated "
+        "ON auth_rate_limit_buckets(updated_at)",
+    )),
 )
 
 
