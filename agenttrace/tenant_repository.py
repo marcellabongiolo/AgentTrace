@@ -95,6 +95,26 @@ class _TenantRepository:
             ).fetchone()
         return self._row_dict(row)
 
+    def update_membership(
+        self, organization_id: str, user_id: str, *, role: str, status: str
+    ) -> dict[str, Any] | None:
+        if role not in {"owner", "admin", "member", "viewer"}:
+            raise ValueError("Unsupported membership role")
+        if status not in {"invited", "active", "suspended"}:
+            raise ValueError("Unsupported membership status")
+        p = self.placeholder
+        with self._connection() as connection:
+            row = connection.execute(
+                f"""
+                UPDATE organization_memberships
+                SET role = {p}, status = {p}, updated_at = CURRENT_TIMESTAMP
+                WHERE organization_id = {p} AND user_id = {p}
+                RETURNING organization_id, user_id, role, status, created_at, updated_at
+                """,
+                (role, status, self._db_id(organization_id), self._db_id(user_id)),
+            ).fetchone()
+        return self._row_dict(row) if row else None
+
     def list_members(self, organization_id: str) -> list[dict[str, Any]]:
         p = self.placeholder
         with self._connection() as connection:
