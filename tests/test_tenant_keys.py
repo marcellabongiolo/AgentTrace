@@ -40,6 +40,8 @@ def test_project_key_rejects_wrong_secret_and_unknown_scope(tmp_path):
         service.issue(
             organization["id"], project["id"], scopes=["traces:read"]
         )
+    with pytest.raises(ValueError):
+        service.issue(organization["id"], project["id"], scopes=[])
 
 
 def test_project_key_expiration_and_revocation_are_enforced(tmp_path):
