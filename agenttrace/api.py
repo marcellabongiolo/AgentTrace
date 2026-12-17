@@ -259,6 +259,15 @@ def create_app(
             target["role"] in {"owner", "admin"} or payload.role in {"owner", "admin"}
         ):
             raise HTTPException(status_code=403, detail="Only owners can manage owner/admin roles")
+        if target["role"] == "owner" and target["status"] == "active" and (
+            payload.role != "owner" or payload.status != "active"
+        ):
+            active_owners = sum(
+                member["role"] == "owner" and member["status"] == "active"
+                for member in repository.list_members(organization_id)
+            )
+            if active_owners <= 1:
+                raise HTTPException(status_code=409, detail="An organization must retain an active owner")
         try:
             updated = repository.update_membership(
                 organization_id, target_user_id, role=payload.role, status=payload.status
