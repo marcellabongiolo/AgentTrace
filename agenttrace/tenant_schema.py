@@ -97,6 +97,29 @@ _SQLITE_MIGRATIONS: tuple[tuple[int, tuple[str, ...]], ...] = (
         "CREATE INDEX IF NOT EXISTS idx_user_sessions_user_expiry "
         "ON user_sessions(user_id, expires_at)",
     )),
+    (3, (
+        """
+        CREATE TABLE IF NOT EXISTS tenant_traces (
+            organization_id TEXT NOT NULL,
+            project_id TEXT NOT NULL,
+            trace_id TEXT NOT NULL,
+            name TEXT NOT NULL,
+            start_time REAL NOT NULL,
+            end_time REAL,
+            duration REAL,
+            status TEXT NOT NULL,
+            error TEXT,
+            span_count INTEGER NOT NULL,
+            payload_json TEXT NOT NULL,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (organization_id, project_id, trace_id),
+            FOREIGN KEY (organization_id, project_id)
+                REFERENCES projects(organization_id, id) ON DELETE CASCADE
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS idx_tenant_traces_project_created "
+        "ON tenant_traces(organization_id, project_id, created_at)",
+    )),
 )
 
 

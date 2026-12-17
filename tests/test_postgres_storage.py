@@ -57,9 +57,10 @@ def test_postgres_schema_migrations_are_recorded():
                     "projects",
                     "project_keys",
                     "user_sessions",
+                    "tenant_traces",
                 ],),
             ).fetchall()
-        assert [row["version"] for row in versions] >= [1, 2, 3]
+        assert [row["version"] for row in versions] >= [1, 2, 3, 4]
         assert {row["table_name"] for row in tenant_tables} == {
             "organizations",
             "users",
@@ -67,6 +68,7 @@ def test_postgres_schema_migrations_are_recorded():
             "projects",
             "project_keys",
             "user_sessions",
+            "tenant_traces",
         }
     finally:
         store.close()
@@ -153,4 +155,53 @@ def test_postgres_user_sessions_are_hashed_expiring_and_revocable():
     finally:
         with store.pool.connection() as connection:
             connection.execute("DELETE FROM users WHERE id = %s", (user_id,))
+        store.close()
+
+
+@pytest.mark.skipif(not POSTGRES_URL, reason="AGENTTRACE_TEST_POSTGRES_URL is not configured")
+def test_postgres_tenant_telemetry_is_scoped_by_organization_and_project():
+    from uuid import uuid4
+
+    from agenttrace.tenant_repository import PostgresTenantRepository
+    from agenttrace.tenant_telemetry import TenantTelemetryRepository
+
+    store = PostgresTraceStore(POSTGRES_URL)
+    tenants = PostgresTenantRepository(store)
+    telemetry = TenantTelemetryRepository(store)
+    org_a_id, org_b_id = uuid4(), uuid4()
+    project_a_id, project_b_id = uuid4(), uuid4()
+    try:
+        org_a = tenants.create_organization(
+            "Telemetry A", f"telemetry-a-{org_a_id.hex}", organization_id=str(org_a_id)
+        )
+        org_b = tenants.create_organization(
+            "Telemetry B", f"telemetry-b-{org_b_id.hex}", organization_id=str(org_b_id)
+        )
+        project_a = tenants.create_project(
+            org_a["id"], "Production", "production", project_id=str(project_a_id)
+        )
+        project_b = tenants.create_project(
+            org_b["id"], "Production", "production", project_id=str(project_b_id)
+        )
+        payload = {
+            "trace_id": "same-trace-id",
+            "name": "tenant-agent",
+            "start_time": 1.0,
+            "end_time": 2.0,
+            "duration": 1.0,
+            "status": "ok",
+            "error": None,
+            "spans": [],
+        }
+        telemetry.save_trace(org_a["id"], project_a["id"], payload)
+        telemetry.save_trace(org_b["id"], project_b["id"], payload)
+
+        assert telemetry.get_trace(org_a["id"], project_a["id"], "same-trace-id") == payload
+        assert telemetry.get_trace(org_b["id"], project_b["id"], "same-trace-id") == payload
+        assert telemetry.get_trace(org_a["id"], project_b["id"], "same-trace-id") is None
+        assert telemetry.stats(org_a["id"], project_a["id"])["trace_count"] == 1
+    finally:
+        with store.pool.connection() as connection:
+            connection.execute("DELETE FROM organizations WHERE id = %s", (org_a_id,))
+            connection.execute("DELETE FROM organizations WHERE id = %s", (org_b_id,))
         store.close()

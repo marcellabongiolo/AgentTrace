@@ -118,6 +118,29 @@ _MIGRATIONS: tuple[tuple[int, tuple[str, ...]], ...] = (
         "CREATE INDEX IF NOT EXISTS idx_user_sessions_user_expiry "
         "ON user_sessions(user_id, expires_at)",
     )),
+    (4, (
+        """
+        CREATE TABLE IF NOT EXISTS tenant_traces (
+            organization_id UUID NOT NULL,
+            project_id UUID NOT NULL,
+            trace_id TEXT NOT NULL,
+            name TEXT NOT NULL,
+            start_time DOUBLE PRECISION NOT NULL,
+            end_time DOUBLE PRECISION,
+            duration DOUBLE PRECISION,
+            status TEXT NOT NULL,
+            error TEXT,
+            span_count INTEGER NOT NULL,
+            payload_json JSONB NOT NULL,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (organization_id, project_id, trace_id),
+            FOREIGN KEY (organization_id, project_id)
+                REFERENCES projects(organization_id, id) ON DELETE CASCADE
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS idx_tenant_traces_project_created "
+        "ON tenant_traces(organization_id, project_id, created_at DESC)",
+    )),
 )
 
 
