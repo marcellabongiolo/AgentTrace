@@ -122,13 +122,21 @@ class _TenantRepository:
         p = self.placeholder
         email_normalized = email.strip().lower()
         with self._connection() as connection:
+            invitation = connection.execute(
+                f"""SELECT i.organization_id
+                    FROM organization_invitations AS i
+                    JOIN organizations AS o ON o.id = i.organization_id
+                    WHERE i.token_hash = {p} AND i.email_normalized = {p}
+                      AND i.accepted_at IS NULL AND i.revoked_at IS NULL
+                      AND i.expires_at > {p} AND o.status = 'active'""",
+                (token_hash, email_normalized, self._db_timestamp(now)),
+            ).fetchone()
+            if invitation is None:
+                return None
             existing = connection.execute(
                 f"""SELECT 1 FROM organization_memberships
-                    WHERE organization_id = (
-                        SELECT organization_id FROM organization_invitations
-                        WHERE token_hash = {p}
-                    ) AND user_id = {p}""",
-                (token_hash, self._db_id(user_id)),
+                    WHERE organization_id = {p} AND user_id = {p}""",
+                (invitation["organization_id"], self._db_id(user_id)),
             ).fetchone()
             if existing:
                 raise ValueError("User is already a member of this organization")
