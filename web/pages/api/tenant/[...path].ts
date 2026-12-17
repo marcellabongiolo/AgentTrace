@@ -52,7 +52,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const config = userAuthConfiguration();
   if (!config) return res.status(503).json({ error: "Tenant API unavailable" });
   const query = new URLSearchParams();
-  if (typeof req.query.limit === "string" && /^[1-9]\\d{0,2}$/.test(req.query.limit)) query.set("limit", req.query.limit);
+  if (typeof req.query.limit === "string" && /^[1-9]\d{0,2}$/.test(req.query.limit)) query.set("limit", req.query.limit);
   if (typeof req.query.status === "string" && ["ok", "error", "running", "success"].includes(req.query.status)) query.set("status", req.query.status);
   const url = new URL(path, config.apiBase);
   url.search = query.toString();
