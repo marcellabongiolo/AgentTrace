@@ -19,6 +19,7 @@ from .tenant_repository import SQLiteTenantRepository
 from .tenant_telemetry import TenantTelemetryRepository
 from .tenant_keys import ProjectKeyError, TenantProjectKeyService
 from .tenant_key_listing import list_project_keys
+from .tenant_audit import TenantAuditRepository
 
 
 class LoginPayload(BaseModel):
@@ -122,6 +123,7 @@ def create_app(
     app.state.tenant_auth = TenantAuthService(app.state.tenant_repository)
     app.state.tenant_telemetry = TenantTelemetryRepository(app.state.store)
     app.state.project_keys = TenantProjectKeyService(app.state.tenant_repository)
+    app.state.tenant_audit = TenantAuditRepository(app.state.tenant_repository)
     if callable(getattr(app.state.store, "close", None)):
         app.add_event_handler("shutdown", app.state.store.close)
 
@@ -208,6 +210,25 @@ def create_app(
         response.headers["Cache-Control"] = "no-store"
         app.state.tenant_auth.revoke_session(session_token)
         return {"ok": True}
+
+    @app.get("/api/v1/organizations/{organization_id}/audit-events")
+    def list_tenant_audit_events(
+        organization_id: str,
+        user: User,
+        response: Response,
+        limit: Annotated[int, Query(ge=1, le=200)] = 50,
+        before_id: Annotated[int | None, Query(ge=1)] = None,
+    ) -> list[dict]:
+        organization = app.state.tenant_repository.get_organization(organization_id)
+        if not organization or organization["status"] != "active":
+            raise HTTPException(status_code=404, detail="Organization not found")
+        membership = app.state.tenant_repository.get_membership(organization_id, user["id"])
+        if not has_permission(membership, "organization:manage"):
+            raise HTTPException(status_code=403, detail="Organization access denied")
+        response.headers["Cache-Control"] = "no-store"
+        return app.state.tenant_audit.list_events(
+            organization_id, limit=limit, before_id=before_id
+        )
 
     def authorize_tenant_project(
         user: dict, organization_id: str, project_id: str,
@@ -296,6 +317,11 @@ def create_app(
             )
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+        app.state.tenant_audit.record(
+            organization_id, "project_key.created", "project_key",
+            actor_user_id=user["id"], project_id=project_id,
+            resource_id=record["id"], metadata={"scopes": record["scopes"]},
+        )
         response.headers["Cache-Control"] = "no-store"
         return {
             "id": record["id"],
@@ -334,6 +360,10 @@ def create_app(
         )
         if not revoked:
             raise HTTPException(status_code=404, detail="Project key not found")
+        app.state.tenant_audit.record(
+            organization_id, "project_key.revoked", "project_key",
+            actor_user_id=user["id"], project_id=project_id, resource_id=key_id,
+        )
         return {"revoked": True}
 
     @app.post("/api/v1/tenant/traces", status_code=status.HTTP_201_CREATED)
@@ -351,6 +381,11 @@ def create_app(
         sanitized_trace = app.state.redactor.redact(trace.model_dump())
         app.state.tenant_telemetry.save_trace(
             scope["organization_id"], scope["project_id"], sanitized_trace
+        )
+        app.state.tenant_audit.record(
+            scope["organization_id"], "tenant_trace.ingested", "trace",
+            project_id=scope["project_id"], resource_id=trace.trace_id,
+            metadata={"status": trace.status},
         )
         return {"trace_id": trace.trace_id, "status": "stored"}
 
