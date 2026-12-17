@@ -46,7 +46,7 @@ class OrganizationInvitationPayload(BaseModel):
 
 
 class AcceptInvitationPayload(BaseModel):
-    token: str = Field(min_length=32, max_length=128)
+    token: str = Field(min_length=32, max_length=128, pattern="^[A-Za-z0-9_-]+$")
 
 
 def _create_store(database_url: str | None, database_path: str | Path | None):
