@@ -21,6 +21,7 @@ export default function AccountPage({ session }: Props) {
         <h1>TracePilot account</h1>
         <p>Signed in as <strong>{session.user.email}</strong></p>
         <p><a href="/workspace" style={{ color: "#93c5fd" }}>Open tenant workspace</a></p>
+        <p><a href="/keys" style={{ color: "#93c5fd" }}>Manage project ingestion keys</a></p>
         <h2>Organizations</h2>
         {session.organizations.length === 0 ? (
           <p role="status">Your account is active, but it has no active organization membership yet. Ask an organization owner to add you.</p>
