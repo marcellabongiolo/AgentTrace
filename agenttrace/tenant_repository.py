@@ -51,6 +51,42 @@ class _TenantRepository:
             ).fetchone()
         return self._row_dict(row)
 
+    def create_organization_with_owner(
+        self, name: str, slug: str, owner_user_id: str
+    ) -> dict[str, Any]:
+        """Create an organization and its first active owner in one transaction."""
+        if not name.strip() or not slug.strip():
+            raise ValueError("Organization name and slug are required")
+        organization_id = str(uuid4())
+        p = self.placeholder
+        with self._connection() as connection:
+            row = connection.execute(
+                f"""
+                INSERT INTO organizations (id, name, slug)
+                VALUES ({p}, {p}, {p})
+                RETURNING id, name, slug, status, created_at, updated_at
+                """,
+                (self._db_id(organization_id), name.strip(), slug.strip().lower()),
+            ).fetchone()
+            connection.execute(
+                f"""
+                INSERT INTO organization_memberships
+                    (organization_id, user_id, role, status)
+                VALUES ({p}, {p}, 'owner', 'active')
+                """,
+                (self._db_id(organization_id), self._db_id(owner_user_id)),
+            )
+        return self._row_dict(row)
+
+    def get_organization_by_slug(self, slug: str) -> dict[str, Any] | None:
+        p = self.placeholder
+        with self._connection() as connection:
+            row = connection.execute(
+                f"SELECT id, name, slug, status FROM organizations WHERE slug = {p}",
+                (slug.strip().lower(),),
+            ).fetchone()
+        return self._row_dict(row) if row else None
+
     def create_user(
         self,
         email: str,
