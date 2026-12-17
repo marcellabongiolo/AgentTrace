@@ -101,6 +101,21 @@ class _TenantRepository:
             ).fetchone()
         return self._row_dict(row)
 
+    def revoke_invitation(
+        self, organization_id: str, invitation_id: str, now: Any
+    ) -> bool:
+        p = self.placeholder
+        with self._connection() as connection:
+            cursor = connection.execute(
+                f"""UPDATE organization_invitations
+                    SET revoked_at = {p}
+                    WHERE organization_id = {p} AND id = {p}
+                      AND accepted_at IS NULL AND revoked_at IS NULL""",
+                (self._db_timestamp(now), self._db_id(organization_id),
+                 self._db_id(invitation_id)),
+            )
+            return cursor.rowcount == 1
+
     def accept_invitation(
         self, token_hash: str, user_id: str, email: str, now: Any
     ) -> dict[str, Any] | None:
