@@ -123,6 +123,11 @@ class _TenantRepository:
                     WHERE token_hash = {p} AND email_normalized = {p}
                       AND accepted_at IS NULL AND revoked_at IS NULL
                       AND expires_at > {p}
+                      AND EXISTS (
+                          SELECT 1 FROM organizations AS o
+                          WHERE o.id = organization_invitations.organization_id
+                            AND o.status = 'active'
+                      )
                     RETURNING id, organization_id, role""",
                 (self._db_timestamp(now), token_hash, email_normalized,
                  self._db_timestamp(now)),
