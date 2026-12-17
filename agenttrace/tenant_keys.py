@@ -40,7 +40,7 @@ class TenantProjectKeyService:
         expires_at: datetime | None = None,
         now: datetime | None = None,
     ) -> tuple[dict[str, Any], str]:
-        selected_scopes = scopes or ["traces:write"]
+        selected_scopes = ["traces:write"] if scopes is None else scopes
         if (
             not selected_scopes
             or len(selected_scopes) != len(set(selected_scopes))
