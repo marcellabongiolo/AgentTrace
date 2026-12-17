@@ -135,3 +135,83 @@ def test_authentication_success_failure_and_logout_are_audited_without_secrets(t
     assert all(token not in str(item) for item in events)
     assert all("password" not in str(item).lower() for item in events)
     assert all("email" not in item["metadata"] for item in events)
+
+
+def test_membership_role_and_status_changes_are_audited(tmp_path):
+    app = create_app(tmp_path / "audit-membership.db", allow_anonymous=True)
+    organization, _ = _owner(app, "membership-owner@example.test")
+    repository = app.state.tenant_repository
+    member = repository.create_user(
+        "member@example.test",
+        password_hash=hash_password("correct horse battery staple"),
+    )
+    connection = app.state.store._connect()
+    try:
+        with connection:
+            connection.execute(
+                "UPDATE users SET status = 'active' WHERE id = ?", (member["id"],)
+            )
+    finally:
+        connection.close()
+    repository.add_member(organization["id"], member["id"], role="member", status="active")
+    client = TestClient(app)
+    headers = _session(client, "membership-owner@example.test")
+
+    response = client.patch(
+        f"/api/v1/organizations/{organization['id']}/members/{member['id']}",
+        headers=headers,
+        json={"role": "viewer", "status": "suspended"},
+    )
+    assert response.status_code == 200
+    assert response.json()["role"] == "viewer"
+    assert response.json()["status"] == "suspended"
+
+    events = app.state.tenant_audit.list_events(organization["id"], limit=10)
+    event = next(item for item in events if item["event_type"] == "organization_member.updated")
+    assert event["actor_user_id"]
+    assert event["resource_id"] == member["id"]
+    assert event["metadata"] == {
+        "role": {"from": "member", "to": "viewer"},
+        "status": {"from": "active", "to": "suspended"},
+    }
+
+
+def test_admin_cannot_change_owner_or_grant_admin_role(tmp_path):
+    app = create_app(tmp_path / "audit-membership-admin.db", allow_anonymous=True)
+    organization, _ = _owner(app, "owner@example.test")
+    repository = app.state.tenant_repository
+    admin = repository.create_user(
+        "admin@example.test",
+        password_hash=hash_password("correct horse battery staple"),
+    )
+    target = repository.create_user(
+        "target@example.test",
+        password_hash=hash_password("correct horse battery staple"),
+    )
+    connection = app.state.store._connect()
+    try:
+        with connection:
+            connection.executemany(
+                "UPDATE users SET status = 'active' WHERE id = ?",
+                [(admin["id"],), (target["id"],)],
+            )
+    finally:
+        connection.close()
+    repository.add_member(organization["id"], admin["id"], role="admin", status="active")
+    repository.add_member(organization["id"], target["id"], role="member", status="active")
+    client = TestClient(app)
+    headers = _session(client, "admin@example.test")
+
+    response = client.patch(
+        f"/api/v1/organizations/{organization['id']}/members/{target['id']}",
+        headers=headers,
+        json={"role": "admin", "status": "active"},
+    )
+    assert response.status_code == 403
+
+    response = client.patch(
+        f"/api/v1/organizations/{organization['id']}/members/{owner_id := repository.list_members(organization['id'])[1]['user_id']}",
+        headers=headers,
+        json={"role": "member", "status": "active"},
+    )
+    assert response.status_code == 403
