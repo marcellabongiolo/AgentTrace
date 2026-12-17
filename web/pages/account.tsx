@@ -20,6 +20,7 @@ export default function AccountPage({ session }: Props) {
       <section style={{ maxWidth: 760, margin: "40px auto", border: "1px solid #273244", borderRadius: 12, padding: 24, background: "#111827" }}>
         <h1>TracePilot account</h1>
         <p>Signed in as <strong>{session.user.email}</strong></p>
+        <p><a href="/workspace" style={{ color: "#93c5fd" }}>Open tenant workspace</a></p>
         <h2>Organizations</h2>
         {session.organizations.length === 0 ? (
           <p role="status">Your account is active, but it has no active organization membership yet. Ask an organization owner to add you.</p>
