@@ -2,10 +2,12 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { resolveUserSession, USER_COOKIE, userAuthConfiguration, requestOriginMatches } from "../../../lib/user-session";
 
 export function resolveTenantApiPath(parts: string[] | string | undefined): string | null {
-  if (!Array.isArray(parts) || parts.length < 1 || parts[0] !== "organizations") return null;
-  const [_, organizationId, ...tail] = parts;
+  if (!Array.isArray(parts) || parts.length < 1) return null;
   const id = /^[A-Za-z0-9_-]{1,128}$/;
+  if (parts.length === 2 && parts[0] === "invitations" && parts[1] === "accept") return "/api/v1/invitations/accept";
+  if (parts[0] !== "organizations") return null;
   if (parts.length === 1) return "/api/v1/organizations";
+  const [_, organizationId, ...tail] = parts;
   if (!id.test(organizationId)) return null;
   if (tail.length === 1 && tail[0] === "projects") return `/api/v1/organizations/${organizationId}/projects`;
   if (tail.length === 3 && tail[0] === "projects" && id.test(tail[1]) && tail[2] === "traces") return `/api/v1/organizations/${organizationId}/projects/${tail[1]}/traces`;
@@ -13,6 +15,8 @@ export function resolveTenantApiPath(parts: string[] | string | undefined): stri
   if (tail.length === 3 && tail[0] === "projects" && id.test(tail[1]) && tail[2] === "stats") return `/api/v1/organizations/${organizationId}/projects/${tail[1]}/stats`;
   if (tail.length === 3 && tail[0] === "projects" && id.test(tail[1]) && tail[2] === "keys") return `/api/v1/organizations/${organizationId}/projects/${tail[1]}/keys`;
   if (tail.length === 4 && tail[0] === "projects" && id.test(tail[1]) && tail[2] === "keys" && id.test(tail[3])) return `/api/v1/organizations/${organizationId}/projects/${tail[1]}/keys/${tail[3]}`;
+  if (tail.length === 1 && tail[0] === "invitations") return `/api/v1/organizations/${organizationId}/invitations`;
+  if (tail.length === 2 && tail[0] === "invitations" && id.test(tail[1])) return `/api/v1/organizations/${organizationId}/invitations/${tail[1]}`;
   return null;
 }
 
@@ -29,10 +33,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const isProjectCollection = /\/projects$/.test(path);
   const isKeyCollection = path.endsWith("/keys");
   const isKeyItem = /\/keys\/[A-Za-z0-9_-]{1,128}$/.test(path);
+  const isInvitationCollection = /\/invitations$/.test(path);
+  const isInvitationItem = /\/invitations\/[A-Za-z0-9_-]{1,128}$/.test(path);
+  const isAcceptInvitation = path === "/api/v1/invitations/accept";
   if (
-    (req.method === "POST" && !isOrganizationCollection && !isProjectCollection && !isKeyCollection) ||
-    (req.method === "DELETE" && !isKeyItem) ||
-    (req.method === "GET" && (isOrganizationCollection || isKeyItem))
+    (req.method === "POST" && !isOrganizationCollection && !isProjectCollection && !isKeyCollection && !isInvitationCollection && !isAcceptInvitation) ||
+    (req.method === "DELETE" && !isKeyItem && !isInvitationItem) ||
+    (req.method === "GET" && (isOrganizationCollection || isKeyItem || isInvitationCollection || isInvitationItem || isAcceptInvitation))
   ) return res.status(405).json({ error: "Method not allowed" });
   if (req.method !== "GET" && !requestOriginMatches(req.headers)) return res.status(403).json({ error: "Invalid request origin" });
   const token = req.cookies?.[USER_COOKIE];
