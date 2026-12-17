@@ -53,6 +53,7 @@ def test_audit_events_record_key_lifecycle_and_are_owner_only(tmp_path):
     assert [item["event_type"] for item in events.json()] == [
         "project_key.revoked",
         "project_key.created",
+        "auth.login_succeeded",
     ]
     assert all(item["organization_id"] == organization["id"] for item in events.json())
     assert all("secret" not in str(item).lower() for item in events.json())
