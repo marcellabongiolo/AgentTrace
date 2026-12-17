@@ -206,7 +206,7 @@ If `AGENTTRACE_API_KEY` is set on the API, telemetry routes require:
 Authorization: Bearer <key>
 ```
 
-The health endpoint remains public. The Next.js user-login route exchanges credentials with `/api/v1/auth/login` server-to-server and stores the opaque session token in an HttpOnly, SameSite=Lax cookie (Secure on HTTPS). The token is never returned to browser JavaScript. `/account` resolves the session through `/api/v1/auth/me` and lists active memberships; logout revokes it through `/api/v1/auth/logout`. This is identity and membership visibility only: telemetry routes remain on the legacy shared-password session and are not yet organization-scoped. Keep the API private and do not enable public onboarding.
+The health endpoint remains public. The Next.js user-login route exchanges credentials with `/api/v1/auth/login` server-to-server and stores the opaque session token in an HttpOnly, SameSite=Lax cookie (Secure on HTTPS). The backend applies a database-backed limit of ten attempts per normalized account per 15-minute window; configure a stable `AGENTTRACE_RATE_LIMIT_SECRET` across API instances for shared buckets ([rate-limit guide](docs/distributed-auth-rate-limiting.md)). The token is never returned to browser JavaScript. `/account` resolves the session through `/api/v1/auth/me` and lists active memberships; logout revokes it through `/api/v1/auth/logout`. This is identity and membership visibility only: telemetry routes remain on the legacy shared-password session and are not yet organization-scoped. Keep the API private and do not enable public onboarding.
 
 ## OpenAI and Anthropic usage (preview)
 
