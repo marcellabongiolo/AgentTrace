@@ -236,7 +236,7 @@ def create_app(
             raise HTTPException(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
                 detail="Too many login attempts. Try again later.",
-                headers={"Retry-After": str(exc.retry_after_seconds)},
+                headers={"Retry-After": str(exc.retry_after_seconds), "Cache-Control": "no-store"},
             ) from exc
         try:
             user, session_token = app.state.tenant_auth.authenticate(
