@@ -75,7 +75,7 @@ def test_project_creation_requires_project_permission_and_is_tenant_scoped(tmp_p
     app = create_app(tmp_path / "project-onboarding.db")
     owner = _active_user(app, "owner@example.test")
     member = _active_user(app, "member@example.test")
-    outsider = _active_user(app, "outsider@example.test")
+    _active_user(app, "outsider@example.test")
     organization = app.state.tenant_repository.create_organization("Acme", "acme")
     app.state.tenant_repository.add_member(
         organization["id"], owner["id"], role="owner", status="active"
