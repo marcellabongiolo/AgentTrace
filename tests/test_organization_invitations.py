@@ -142,3 +142,32 @@ def test_invitation_expiry_and_admin_role_restrictions(tmp_path):
         json={"token": created.json()["token"]},
     )
     assert expired.status_code == 404
+
+
+def test_pending_invitation_can_be_revoked_and_cannot_be_accepted(tmp_path):
+    app = create_app(tmp_path / "invitation-revoke.db", allow_anonymous=True)
+    organization, _ = _organization_with_owner(app)
+    _active_user(app, "invitee@example.test")
+    client = TestClient(app)
+    owner_headers = _session(client, "owner@example.test")
+    created = client.post(
+        f"/api/v1/organizations/{organization['id']}/invitations",
+        headers=owner_headers,
+        json={"email": "invitee@example.test", "role": "viewer"},
+    )
+    assert created.status_code == 201
+
+    revoked = client.delete(
+        f"/api/v1/organizations/{organization['id']}/invitations/{created.json()['id']}",
+        headers=owner_headers,
+    )
+    assert revoked.status_code == 200
+    accepted = client.post(
+        "/api/v1/invitations/accept",
+        headers=_session(client, "invitee@example.test"),
+        json={"token": created.json()["token"]},
+    )
+    assert accepted.status_code == 404
+    assert app.state.tenant_repository.get_membership(
+        organization["id"], app.state.tenant_repository.get_user_by_email("invitee@example.test")["id"]
+    ) is None
