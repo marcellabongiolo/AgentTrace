@@ -27,6 +27,5 @@ SQLite and PostgreSQL use separate schema version markers and an index on
 organization plus event time/ID. The repository exposes insert and list
 operations only; there is no update/delete API. This is application-level
 append-only behavior, not tamper-proof or WORM storage: database administrators
-can still modify rows. Events are not yet emitted for login failures, logout,
-membership changes, organization changes or key authentication failures. Login attempts for unknown email addresses cannot be attributed to an organization and are intentionally not recorded in this tenant-scoped trail.
+can still modify rows. Events are not yet emitted for membership changes, organization changes or key authentication failures. Login attempts for unknown email addresses cannot be attributed to an organization and are intentionally not recorded in this tenant-scoped trail.
 Retention/export, alerting, and stronger tamper-evidence remain future work.
