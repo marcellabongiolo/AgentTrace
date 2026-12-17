@@ -204,7 +204,7 @@ def create_app(
         for organization in app.state.tenant_repository.list_user_organizations(user["id"]):
             app.state.tenant_audit.record(
                 organization["id"], "auth.login_succeeded", "user_session",
-                actor_user_id=user["id"], metadata={"method": "password"},
+                actor_user_id=user["id"], metadata={"method": "credentials"},
             )
         return {"user": user, "session_token": session_token}
 
