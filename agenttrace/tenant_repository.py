@@ -331,7 +331,7 @@ class _TenantRepository:
                 row = connection.execute(
                     f"""
                     SELECT k.id, k.organization_id, k.project_id, k.key_prefix,
-                           k.secret_hash, k.scopes, k.expires_at, k.revoked_at,
+                           k.secret_hash, k.scopes, k.expires_at, k.revoked_at, k.last_used_at,
                            o.status AS organization_status, p.status AS project_status
                     FROM project_keys AS k
                     JOIN organizations AS o ON o.id = k.organization_id
@@ -344,7 +344,7 @@ class _TenantRepository:
                 row = connection.execute(
                     f"""
                     SELECT k.id, k.organization_id, k.project_id, k.key_prefix,
-                           k.secret_hash, k.scopes_json AS scopes, k.expires_at, k.revoked_at,
+                           k.secret_hash, k.scopes_json AS scopes, k.expires_at, k.revoked_at, k.last_used_at,
                            o.status AS organization_status, p.status AS project_status
                     FROM project_keys AS k
                     JOIN organizations AS o ON o.id = k.organization_id
