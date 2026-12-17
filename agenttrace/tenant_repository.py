@@ -142,6 +142,15 @@ class _TenantRepository:
             ).fetchone()
         return self._row_dict(row)
 
+    def get_organization(self, organization_id: str) -> dict[str, Any] | None:
+        p = self.placeholder
+        with self._connection() as connection:
+            row = connection.execute(
+                f"SELECT id, name, slug, status FROM organizations WHERE id = {p}",
+                (self._db_id(organization_id),),
+            ).fetchone()
+        return self._row_dict(row) if row else None
+
     def get_project(
         self, organization_id: str, project_id: str
     ) -> dict[str, Any] | None:

@@ -273,3 +273,115 @@ def test_user_auth_api_rejects_pending_accounts(tmp_path):
         },
     )
     assert response.status_code == 401
+
+
+def _create_tenant_reader(app, email: str, role: str = "member"):
+    from agenttrace.tenant_auth import hash_password
+
+    repository = app.state.tenant_repository
+    organization = repository.create_organization(f"Org {email}", email.split("@")[0])
+    project = repository.create_project(
+        organization["id"], "Production", "production"
+    )
+    user = repository.create_user(
+        email, password_hash=hash_password("correct horse battery staple")
+    )
+    connection = app.state.store._connect()
+    try:
+        with connection:
+            connection.execute(
+                "UPDATE users SET status = 'active' WHERE id = ?", (user["id"],)
+            )
+    finally:
+        connection.close()
+    repository.add_member(organization["id"], user["id"], role=role, status="active")
+    return organization, project, user
+
+
+def _tenant_session(client, email: str) -> dict[str, str]:
+    response = client.post(
+        "/api/v1/auth/login",
+        json={"email": email, "password": "correct horse battery staple"},
+    )
+    assert response.status_code == 200
+    return {"X-AgentTrace-Session": response.json()["session_token"]}
+
+
+def test_tenant_telemetry_api_requires_session_and_active_membership(tmp_path):
+    app = create_app(tmp_path / "tenant-read-api.db", allow_anonymous=True)
+    org, project, _ = _create_tenant_reader(app, "member@example.test", "viewer")
+    app.state.tenant_telemetry.save_trace(
+        org["id"],
+        project["id"],
+        {
+            "trace_id": "tenant-trace",
+            "name": "tenant-agent",
+            "start_time": 1.0,
+            "end_time": 2.0,
+            "duration": 1.0,
+            "status": "ok",
+            "error": None,
+            "spans": [],
+        },
+    )
+    client = TestClient(app)
+    base = f"/api/v1/organizations/{org['id']}/projects/{project['id']}"
+
+    assert client.get(f"{base}/traces").status_code == 401
+    headers = _tenant_session(client, "member@example.test")
+    listing = client.get(f"{base}/traces", headers=headers)
+    assert listing.status_code == 200
+    assert listing.json()[0]["trace_id"] == "tenant-trace"
+    detail = client.get(f"{base}/traces/tenant-trace", headers=headers)
+    assert detail.status_code == 200
+    assert detail.json()["name"] == "tenant-agent"
+    stats = client.get(f"{base}/stats", headers=headers)
+    assert stats.status_code == 200
+    assert stats.json()["trace_count"] == 1
+
+
+def test_tenant_telemetry_api_blocks_cross_organization_access(tmp_path):
+    app = create_app(tmp_path / "tenant-cross-org-api.db", allow_anonymous=True)
+    org_a, project_a, _ = _create_tenant_reader(app, "a@example.test")
+    org_b, project_b, _ = _create_tenant_reader(app, "b@example.test")
+    client = TestClient(app)
+    headers = _tenant_session(client, "a@example.test")
+
+    own = client.get(
+        f"/api/v1/organizations/{org_a['id']}/projects/{project_a['id']}/traces",
+        headers=headers,
+    )
+    foreign_org = client.get(
+        f"/api/v1/organizations/{org_b['id']}/projects/{project_b['id']}/traces",
+        headers=headers,
+    )
+    mismatched_project = client.get(
+        f"/api/v1/organizations/{org_a['id']}/projects/{project_b['id']}/traces",
+        headers=headers,
+    )
+
+    assert own.status_code == 200
+    assert foreign_org.status_code == 403
+    assert mismatched_project.status_code == 404
+
+
+def test_tenant_telemetry_api_rejects_inactive_membership(tmp_path):
+    app = create_app(tmp_path / "tenant-inactive-api.db", allow_anonymous=True)
+    org, project, user = _create_tenant_reader(app, "inactive@example.test")
+    client = TestClient(app)
+    headers = _tenant_session(client, "inactive@example.test")
+    connection = app.state.store._connect()
+    try:
+        with connection:
+            connection.execute(
+                "UPDATE organization_memberships SET status = 'suspended' "
+                "WHERE organization_id = ? AND user_id = ?",
+                (org["id"], user["id"]),
+            )
+    finally:
+        connection.close()
+
+    url = (
+        f"/api/v1/organizations/{org['id']}/projects/{project['id']}/traces"
+    )
+    assert client.get(url, headers=headers).status_code == 403

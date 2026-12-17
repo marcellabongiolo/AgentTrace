@@ -12,8 +12,9 @@ from .diagnostic_report import diagnostic_report
 from .redaction import TelemetryRedactor
 from .schemas import TracePayload
 from .storage import TraceStore
-from .tenant_auth import AuthenticationError, TenantAuthService
+from .tenant_auth import AuthenticationError, TenantAuthService, has_permission
 from .tenant_repository import SQLiteTenantRepository
+from .tenant_telemetry import TenantTelemetryRepository
 
 
 class LoginPayload(BaseModel):
@@ -110,6 +111,7 @@ def create_app(
     else:
         app.state.tenant_repository = SQLiteTenantRepository(app.state.store)
     app.state.tenant_auth = TenantAuthService(app.state.tenant_repository)
+    app.state.tenant_telemetry = TenantTelemetryRepository(app.state.store)
     if callable(getattr(app.state.store, "close", None)):
         app.add_event_handler("shutdown", app.state.store.close)
 
@@ -196,6 +198,51 @@ def create_app(
         response.headers["Cache-Control"] = "no-store"
         app.state.tenant_auth.revoke_session(session_token)
         return {"ok": True}
+
+    def authorize_tenant_project(
+        user: dict, organization_id: str, project_id: str
+    ) -> tuple[str, str]:
+        repository = app.state.tenant_repository
+        organization = repository.get_organization(organization_id)
+        membership = repository.get_membership(organization_id, user["id"])
+        if not organization or organization["status"] != "active":
+            raise HTTPException(status_code=404, detail="Project not found")
+        if not has_permission(membership, "traces:read"):
+            raise HTTPException(status_code=403, detail="Organization access denied")
+        project = repository.get_project(organization_id, project_id)
+        if not project or project["status"] != "active":
+            raise HTTPException(status_code=404, detail="Project not found")
+        return organization_id, project_id
+
+    @app.get("/api/v1/organizations/{organization_id}/projects/{project_id}/traces")
+    def list_tenant_traces(
+        organization_id: str,
+        project_id: str,
+        user: User,
+        limit: Annotated[int, Query(ge=1, le=200)] = 50,
+        trace_status: Annotated[str | None, Query(alias="status")] = None,
+    ) -> list[dict]:
+        org_id, proj_id = authorize_tenant_project(user, organization_id, project_id)
+        return app.state.tenant_telemetry.list_traces(
+            org_id, proj_id, limit=limit, status=trace_status
+        )
+
+    @app.get("/api/v1/organizations/{organization_id}/projects/{project_id}/traces/{trace_id}")
+    def get_tenant_trace(
+        organization_id: str, project_id: str, trace_id: str, user: User
+    ) -> dict:
+        org_id, proj_id = authorize_tenant_project(user, organization_id, project_id)
+        trace = app.state.tenant_telemetry.get_trace(org_id, proj_id, trace_id)
+        if trace is None:
+            raise HTTPException(status_code=404, detail="Trace not found")
+        return trace
+
+    @app.get("/api/v1/organizations/{organization_id}/projects/{project_id}/stats")
+    def get_tenant_stats(
+        organization_id: str, project_id: str, user: User
+    ) -> dict:
+        org_id, proj_id = authorize_tenant_project(user, organization_id, project_id)
+        return app.state.tenant_telemetry.stats(org_id, proj_id)
 
     @app.post("/api/v1/traces", status_code=status.HTTP_201_CREATED)
     def ingest_trace(trace: TracePayload, project: Project) -> dict[str, str]:
