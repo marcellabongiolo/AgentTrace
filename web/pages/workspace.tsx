@@ -67,7 +67,7 @@ export default function WorkspacePage({ session }: Props) {
     <div style={{ maxWidth: 1100, margin: "0 auto" }}>
       <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
         <div><h1>TracePilot workspace</h1><p>Signed in as {session.user.email}</p></div>
-        <button onClick={async () => { const r = await fetch("/api/user-logout", { method: "POST" }); if (r.ok) window.location.assign("/login"); }}>Sign out</button>
+        <nav style={{ display: "flex", gap: 14, alignItems: "center" }}><a href="/onboarding" style={{ color: "#93c5fd" }}>Create workspace</a><a href="/keys" style={{ color: "#93c5fd" }}>Project keys</a><button onClick={async () => { const r = await fetch("/api/user-logout", { method: "POST" }); if (r.ok) window.location.assign("/login"); }}>Sign out</button></nav>
       </header>
       <section aria-label="Project selection" style={{ display: "flex", gap: 12, flexWrap: "wrap", margin: "24px 0" }}>
         <label>Organization<br/><select aria-label="Organization" style={fieldStyle} value={organizationId} onChange={e => setOrganizationId(e.target.value)}>
