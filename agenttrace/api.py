@@ -1,12 +1,14 @@
+import hashlib
 import hmac
 import json
 import os
+import secrets
 from pathlib import Path
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Response, status
 from fastapi.middleware.cors import CORSMiddleware
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
 from pydantic import BaseModel, Field
 
@@ -35,6 +37,16 @@ class ProjectKeyPayload(BaseModel):
 class MembershipUpdatePayload(BaseModel):
     role: str = Field(pattern="^(owner|admin|member|viewer)$")
     status: str = Field(pattern="^(invited|active|suspended)$")
+
+
+class OrganizationInvitationPayload(BaseModel):
+    email: str = Field(min_length=3, max_length=320)
+    role: str = Field(default="member", pattern="^(admin|member|viewer)$")
+    expires_in_hours: int = Field(default=168, ge=1, le=720)
+
+
+class AcceptInvitationPayload(BaseModel):
+    token: str = Field(min_length=32, max_length=128, pattern="^[A-Za-z0-9_-]+$")
 
 
 def _create_store(database_url: str | None, database_path: str | Path | None):
@@ -234,6 +246,103 @@ def create_app(
                 )
         app.state.tenant_auth.revoke_session(session_token)
         return {"ok": True}
+
+    @app.post(
+        "/api/v1/organizations/{organization_id}/invitations",
+        status_code=status.HTTP_201_CREATED,
+    )
+    def create_organization_invitation(
+        organization_id: str,
+        payload: OrganizationInvitationPayload,
+        user: User,
+        response: Response,
+    ) -> dict:
+        repository = app.state.tenant_repository
+        organization = repository.get_organization(organization_id)
+        if not organization or organization["status"] != "active":
+            raise HTTPException(status_code=404, detail="Organization not found")
+        membership = repository.get_membership(organization_id, user["id"])
+        if not has_permission(membership, "members:manage"):
+            raise HTTPException(status_code=403, detail="Organization access denied")
+        if membership["role"] != "owner" and payload.role == "admin":
+            raise HTTPException(status_code=403, detail="Only owners can invite administrators")
+        email = payload.email.strip().lower()
+        existing_user = repository.get_user_by_email(email)
+        if existing_user and repository.get_membership(organization_id, existing_user["id"]):
+            raise HTTPException(status_code=409, detail="User already belongs to this organization")
+        raw_token = secrets.token_urlsafe(32)
+        expires_at = datetime.now(timezone.utc) + timedelta(hours=payload.expires_in_hours)
+        try:
+            invitation = repository.create_invitation(
+                organization_id, email, payload.role,
+                hashlib.sha256(raw_token.encode("ascii")).hexdigest(),
+                expires_at, user["id"],
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        app.state.tenant_audit.record(
+            organization_id, "organization_invitation.created", "organization_invitation",
+            actor_user_id=user["id"], resource_id=invitation["id"],
+            metadata={"role": payload.role},
+        )
+        response.headers["Cache-Control"] = "no-store"
+        return {
+            "id": invitation["id"], "email": email, "role": payload.role,
+            "expires_at": invitation["expires_at"], "token": raw_token,
+        }
+
+    @app.delete(
+        "/api/v1/organizations/{organization_id}/invitations/{invitation_id}"
+    )
+    def revoke_organization_invitation(
+        organization_id: str, invitation_id: str, user: User, response: Response
+    ) -> dict[str, bool]:
+        repository = app.state.tenant_repository
+        organization = repository.get_organization(organization_id)
+        if not organization or organization["status"] != "active":
+            raise HTTPException(status_code=404, detail="Organization not found")
+        membership = repository.get_membership(organization_id, user["id"])
+        if not has_permission(membership, "members:manage"):
+            raise HTTPException(status_code=403, detail="Organization access denied")
+        revoked = repository.revoke_invitation(
+            organization_id, invitation_id, datetime.now(timezone.utc)
+        )
+        if not revoked:
+            raise HTTPException(status_code=404, detail="Pending invitation not found")
+        app.state.tenant_audit.record(
+            organization_id, "organization_invitation.revoked", "organization_invitation",
+            actor_user_id=user["id"], resource_id=invitation_id,
+        )
+        response.headers["Cache-Control"] = "no-store"
+        return {"revoked": True}
+
+    @app.post("/api/v1/invitations/accept")
+    def accept_organization_invitation(
+        payload: AcceptInvitationPayload, user: User, response: Response
+    ) -> dict:
+        token_hash = hashlib.sha256(payload.token.encode("ascii")).hexdigest()
+        try:
+            accepted = app.state.tenant_repository.accept_invitation(
+                token_hash, user["id"], user["email_normalized"], datetime.now(timezone.utc)
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        if accepted is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Invitation is invalid, expired, revoked, or belongs to another account",
+            )
+        app.state.tenant_audit.record(
+            accepted["organization_id"], "organization_invitation.accepted",
+            "organization_invitation", actor_user_id=user["id"],
+            resource_id=accepted["invitation_id"], metadata={"role": accepted["role"]},
+        )
+        response.headers["Cache-Control"] = "no-store"
+        return {
+            "organization_id": accepted["organization_id"],
+            "role": accepted["role"],
+            "membership_status": "active",
+        }
 
     @app.patch("/api/v1/organizations/{organization_id}/members/{target_user_id}")
     def update_organization_member(

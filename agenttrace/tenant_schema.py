@@ -137,6 +137,26 @@ _SQLITE_MIGRATIONS: tuple[tuple[int, tuple[str, ...]], ...] = (
         "CREATE INDEX IF NOT EXISTS idx_audit_events_org_created "
         "ON audit_events(organization_id, created_at DESC, id DESC)",
     )),
+    (5, (
+        """
+        CREATE TABLE IF NOT EXISTS organization_invitations (
+            id TEXT PRIMARY KEY,
+            organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+            email_normalized TEXT NOT NULL,
+            role TEXT NOT NULL CHECK (role IN ('admin', 'member', 'viewer')),
+            token_hash TEXT NOT NULL UNIQUE,
+            expires_at TEXT NOT NULL,
+            accepted_at TEXT,
+            revoked_at TEXT,
+            created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS idx_org_invitations_org_created "
+        "ON organization_invitations(organization_id, created_at DESC)",
+        "CREATE INDEX IF NOT EXISTS idx_org_invitations_email "
+        "ON organization_invitations(email_normalized, expires_at)",
+    )),
 )
 
 

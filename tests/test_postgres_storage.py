@@ -59,9 +59,10 @@ def test_postgres_schema_migrations_are_recorded():
                     "user_sessions",
                     "tenant_traces",
                     "audit_events",
+                    "organization_invitations",
                 ],),
             ).fetchall()
-        assert [row["version"] for row in versions] >= [1, 2, 3, 4, 5]
+        assert [row["version"] for row in versions] >= [1, 2, 3, 4, 5, 6]
         assert {row["table_name"] for row in tenant_tables} == {
             "organizations",
             "users",
@@ -71,6 +72,7 @@ def test_postgres_schema_migrations_are_recorded():
             "user_sessions",
             "tenant_traces",
             "audit_events",
+            "organization_invitations",
         }
     finally:
         store.close()
@@ -206,4 +208,51 @@ def test_postgres_tenant_telemetry_is_scoped_by_organization_and_project():
         with store.pool.connection() as connection:
             connection.execute("DELETE FROM organizations WHERE id = %s", (org_a_id,))
             connection.execute("DELETE FROM organizations WHERE id = %s", (org_b_id,))
+        store.close()
+
+
+@pytest.mark.skipif(not POSTGRES_URL, reason="AGENTTRACE_TEST_POSTGRES_URL is not configured")
+def test_postgres_organization_invitation_is_hashed_single_use_and_scoped():
+    import hashlib
+    from datetime import datetime, timedelta, timezone
+    from uuid import uuid4
+
+    from agenttrace.tenant_repository import PostgresTenantRepository
+
+    store = PostgresTraceStore(POSTGRES_URL)
+    repository = PostgresTenantRepository(store)
+    organization_id, owner_id, invitee_id = uuid4(), uuid4(), uuid4()
+    slug = f"invitation-{uuid4().hex}"
+    owner_email = f"owner-{uuid4().hex}@example.test"
+    invitee_email = f"invitee-{uuid4().hex}@example.test"
+    token = f"test-token-{uuid4().hex}"
+    now = datetime.now(timezone.utc)
+    try:
+        organization = repository.create_organization(
+            "Invitation test", slug, organization_id=str(organization_id)
+        )
+        owner = repository.create_user(owner_email, user_id=str(owner_id))
+        invitee = repository.create_user(invitee_email, user_id=str(invitee_id))
+        repository.add_member(organization["id"], owner["id"], role="owner", status="active")
+        invitation = repository.create_invitation(
+            organization["id"], invitee_email, "viewer",
+            hashlib.sha256(token.encode("ascii")).hexdigest(),
+            now + timedelta(days=1), owner["id"],
+        )
+        accepted = repository.accept_invitation(
+            hashlib.sha256(token.encode("ascii")).hexdigest(),
+            invitee["id"], invitee_email, now,
+        )
+        assert accepted is not None
+        assert accepted["invitation_id"] == invitation["id"]
+        assert repository.get_membership(organization["id"], invitee["id"])["role"] == "viewer"
+        assert repository.accept_invitation(
+            hashlib.sha256(token.encode("ascii")).hexdigest(),
+            invitee["id"], invitee_email, now,
+        ) is None
+    finally:
+        with store.pool.connection() as connection:
+            connection.execute("DELETE FROM organizations WHERE id = %s", (organization_id,))
+            connection.execute("DELETE FROM users WHERE id = %s", (owner_id,))
+            connection.execute("DELETE FROM users WHERE id = %s", (invitee_id,))
         store.close()
