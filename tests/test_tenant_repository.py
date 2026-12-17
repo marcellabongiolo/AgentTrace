@@ -29,6 +29,14 @@ def test_repository_creates_organizations_users_and_memberships(tenant_repositor
     ] == "owner@example.com"
 
 
+def test_organization_owner_bootstrap_rolls_back_if_owner_is_missing(tenant_repository):
+    with pytest.raises(sqlite3.IntegrityError):
+        tenant_repository.create_organization_with_owner(
+            "Orphan", "orphan", "missing-user-id"
+        )
+    assert tenant_repository.get_organization_by_slug("orphan") is None
+
+
 def test_project_reads_and_lists_are_scoped_to_organization(tenant_repository):
     organization_a = tenant_repository.create_organization("Org A", "org-a")
     organization_b = tenant_repository.create_organization("Org B", "org-b")
