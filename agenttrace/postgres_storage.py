@@ -141,6 +141,23 @@ _MIGRATIONS: tuple[tuple[int, tuple[str, ...]], ...] = (
         "CREATE INDEX IF NOT EXISTS idx_tenant_traces_project_created "
         "ON tenant_traces(organization_id, project_id, created_at DESC)",
     )),
+    (5, (
+        """
+        CREATE TABLE IF NOT EXISTS audit_events (
+            id BIGSERIAL PRIMARY KEY,
+            organization_id UUID NOT NULL,
+            project_id UUID,
+            actor_user_id UUID,
+            event_type TEXT NOT NULL,
+            resource_type TEXT NOT NULL,
+            resource_id TEXT,
+            metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS idx_audit_events_org_created "
+        "ON audit_events(organization_id, created_at DESC, id DESC)",
+    )),
 )
 
 
