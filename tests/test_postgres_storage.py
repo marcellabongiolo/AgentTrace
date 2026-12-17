@@ -81,6 +81,28 @@ def test_postgres_schema_migrations_are_recorded():
 
 
 @pytest.mark.skipif(not POSTGRES_URL, reason="AGENTTRACE_TEST_POSTGRES_URL is not configured")
+def test_postgres_rate_limit_bucket_is_atomic_and_expires():
+    from uuid import uuid4
+
+    from agenttrace.tenant_repository import PostgresTenantRepository
+
+    store = PostgresTraceStore(POSTGRES_URL)
+    repository = PostgresTenantRepository(store)
+    bucket_key = f"rate-limit-test-{uuid4().hex}"
+    try:
+        assert repository.consume_rate_limit(bucket_key, 1_000, 60) == (1, 1_000)
+        assert repository.consume_rate_limit(bucket_key, 1_010, 60) == (2, 1_000)
+        assert repository.consume_rate_limit(bucket_key, 1_060, 60) == (1, 1_060)
+    finally:
+        with store.pool.connection() as connection:
+            connection.execute(
+                "DELETE FROM auth_rate_limit_buckets WHERE bucket_key = %s",
+                (bucket_key,),
+            )
+        store.close()
+
+
+@pytest.mark.skipif(not POSTGRES_URL, reason="AGENTTRACE_TEST_POSTGRES_URL is not configured")
 def test_postgres_tenant_repository_scopes_project_listing():
     from uuid import uuid4
 
