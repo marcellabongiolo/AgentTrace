@@ -11,56 +11,6 @@ class TenantAuditRepository:
 
     def __init__(self, repository: Any) -> None:
         self.repository = repository
-        self._initialize()
-
-    def _initialize(self) -> None:
-        repository = self.repository
-        p = repository.placeholder
-        with repository._connection() as connection:
-            if p == "%s":
-                connection.execute("SELECT pg_advisory_xact_lock(731942682)")
-                connection.execute("""
-                    CREATE TABLE IF NOT EXISTS audit_events (
-                        id BIGSERIAL PRIMARY KEY,
-                        organization_id UUID NOT NULL,
-                        project_id UUID,
-                        actor_user_id UUID,
-                        event_type TEXT NOT NULL,
-                        resource_type TEXT NOT NULL,
-                        resource_id TEXT,
-                        metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
-                        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
-                    )
-                """)
-                connection.execute(
-                    "CREATE INDEX IF NOT EXISTS idx_audit_events_org_created "
-                    "ON audit_events(organization_id, created_at DESC, id DESC)"
-                )
-                connection.execute(
-                    "INSERT INTO schema_migrations(version) VALUES (5) "
-                    "ON CONFLICT (version) DO NOTHING"
-                )
-            else:
-                connection.execute("""
-                    CREATE TABLE IF NOT EXISTS audit_events (
-                        id INTEGER PRIMARY KEY AUTOINCREMENT,
-                        organization_id TEXT NOT NULL,
-                        project_id TEXT,
-                        actor_user_id TEXT,
-                        event_type TEXT NOT NULL,
-                        resource_type TEXT NOT NULL,
-                        resource_id TEXT,
-                        metadata_json TEXT NOT NULL DEFAULT '{}',
-                        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-                    )
-                """)
-                connection.execute(
-                    "CREATE INDEX IF NOT EXISTS idx_audit_events_org_created "
-                    "ON audit_events(organization_id, created_at DESC, id DESC)"
-                )
-                connection.execute(
-                    "INSERT OR IGNORE INTO tenant_schema_migrations(version) VALUES (4)"
-                )
 
     def record(
         self,
