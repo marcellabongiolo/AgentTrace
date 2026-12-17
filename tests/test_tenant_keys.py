@@ -26,7 +26,7 @@ def test_project_key_persists_only_hash_and_authenticates_scope(tmp_path):
     authenticated = service.authenticate(secret)
     assert authenticated["organization_id"] == organization["id"]
     assert authenticated["project_id"] == project["id"]
-    assert persisted["last_used_at"] is not None
+    assert repository.get_project_key(record["id"])["last_used_at"] is not None
 
 
 def test_project_key_rejects_wrong_secret_and_unknown_scope(tmp_path):
