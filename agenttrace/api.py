@@ -32,6 +32,11 @@ class ProjectKeyPayload(BaseModel):
     expires_at: datetime | None = None
 
 
+class MembershipUpdatePayload(BaseModel):
+    role: str = Field(pattern="^(owner|admin|member|viewer)$")
+    status: str = Field(pattern="^(invited|active|suspended)$")
+
+
 def _create_store(database_url: str | None, database_path: str | Path | None):
     if database_url:
         if not database_url.startswith(("postgresql://", "postgres://")):
@@ -139,7 +144,7 @@ def create_app(
         CORSMiddleware,
         allow_origins=origins,
         allow_credentials=False,
-        allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+        allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=["Authorization", "Content-Type", "X-AgentTrace-Session"],
     )
 
@@ -229,6 +234,60 @@ def create_app(
                 )
         app.state.tenant_auth.revoke_session(session_token)
         return {"ok": True}
+
+    @app.patch("/api/v1/organizations/{organization_id}/members/{target_user_id}")
+    def update_organization_member(
+        organization_id: str,
+        target_user_id: str,
+        payload: MembershipUpdatePayload,
+        user: User,
+        response: Response,
+    ) -> dict:
+        repository = app.state.tenant_repository
+        organization = repository.get_organization(organization_id)
+        if not organization or organization["status"] != "active":
+            raise HTTPException(status_code=404, detail="Organization not found")
+        actor_membership = repository.get_membership(organization_id, user["id"])
+        if not has_permission(actor_membership, "members:manage"):
+            raise HTTPException(status_code=403, detail="Organization access denied")
+        if target_user_id == user["id"]:
+            raise HTTPException(status_code=409, detail="Members cannot change their own membership")
+        target = repository.get_membership(organization_id, target_user_id)
+        if target is None:
+            raise HTTPException(status_code=404, detail="Organization member not found")
+        if actor_membership["role"] != "owner" and (
+            target["role"] in {"owner", "admin"} or payload.role in {"owner", "admin"}
+        ):
+            raise HTTPException(status_code=403, detail="Only owners can manage owner/admin roles")
+        if target["role"] == "owner" and target["status"] == "active" and (
+            payload.role != "owner" or payload.status != "active"
+        ):
+            active_owners = sum(
+                member["role"] == "owner" and member["status"] == "active"
+                for member in repository.list_members(organization_id)
+            )
+            if active_owners <= 1:
+                raise HTTPException(status_code=409, detail="An organization must retain an active owner")
+        try:
+            updated = repository.update_membership(
+                organization_id, target_user_id, role=payload.role, status=payload.status
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        if updated is None:
+            raise HTTPException(status_code=404, detail="Organization member not found")
+        changed = {
+            field: {"from": target[field], "to": updated[field]}
+            for field in ("role", "status") if target[field] != updated[field]
+        }
+        if changed:
+            app.state.tenant_audit.record(
+                organization_id, "organization_member.updated", "organization_membership",
+                actor_user_id=user["id"], resource_id=target_user_id,
+                metadata=changed,
+            )
+        response.headers["Cache-Control"] = "no-store"
+        return updated
 
     @app.get("/api/v1/organizations/{organization_id}/audit-events")
     def list_tenant_audit_events(
