@@ -60,9 +60,11 @@ def test_postgres_schema_migrations_are_recorded():
                     "tenant_traces",
                     "audit_events",
                     "organization_invitations",
+            "auth_rate_limit_buckets",
+                    "auth_rate_limit_buckets",
                 ],),
             ).fetchall()
-        assert [row["version"] for row in versions] >= [1, 2, 3, 4, 5, 6]
+        assert [row["version"] for row in versions] >= [1, 2, 3, 4, 5, 6, 7]
         assert {row["table_name"] for row in tenant_tables} == {
             "organizations",
             "users",
