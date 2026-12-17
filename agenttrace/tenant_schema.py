@@ -120,6 +120,23 @@ _SQLITE_MIGRATIONS: tuple[tuple[int, tuple[str, ...]], ...] = (
         "CREATE INDEX IF NOT EXISTS idx_tenant_traces_project_created "
         "ON tenant_traces(organization_id, project_id, created_at)",
     )),
+    (4, (
+        """
+        CREATE TABLE IF NOT EXISTS audit_events (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            organization_id TEXT NOT NULL,
+            project_id TEXT,
+            actor_user_id TEXT,
+            event_type TEXT NOT NULL,
+            resource_type TEXT NOT NULL,
+            resource_id TEXT,
+            metadata_json TEXT NOT NULL DEFAULT '{}',
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS idx_audit_events_org_created "
+        "ON audit_events(organization_id, created_at DESC, id DESC)",
+    )),
 )
 
 
