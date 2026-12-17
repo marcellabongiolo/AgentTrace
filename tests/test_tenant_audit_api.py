@@ -209,8 +209,12 @@ def test_admin_cannot_change_owner_or_grant_admin_role(tmp_path):
     )
     assert response.status_code == 403
 
+    owner_id = next(
+        item["user_id"] for item in repository.list_members(organization["id"])
+        if item["email_normalized"] == "owner@example.test"
+    )
     response = client.patch(
-        f"/api/v1/organizations/{organization['id']}/members/{owner_id := repository.list_members(organization['id'])[1]['user_id']}",
+        f"/api/v1/organizations/{organization['id']}/members/{owner_id}",
         headers=headers,
         json={"role": "member", "status": "active"},
     )
