@@ -158,6 +158,26 @@ _MIGRATIONS: tuple[tuple[int, tuple[str, ...]], ...] = (
         "CREATE INDEX IF NOT EXISTS idx_audit_events_org_created "
         "ON audit_events(organization_id, created_at DESC, id DESC)",
     )),
+    (6, (
+        """
+        CREATE TABLE IF NOT EXISTS organization_invitations (
+            id UUID PRIMARY KEY,
+            organization_id UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+            email_normalized TEXT NOT NULL,
+            role TEXT NOT NULL CHECK (role IN ('admin', 'member', 'viewer')),
+            token_hash TEXT NOT NULL UNIQUE,
+            expires_at TIMESTAMPTZ NOT NULL,
+            accepted_at TIMESTAMPTZ,
+            revoked_at TIMESTAMPTZ,
+            created_by UUID REFERENCES users(id) ON DELETE SET NULL,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS idx_org_invitations_org_created "
+        "ON organization_invitations(organization_id, created_at DESC)",
+        "CREATE INDEX IF NOT EXISTS idx_org_invitations_email "
+        "ON organization_invitations(email_normalized, expires_at)",
+    )),
 )
 
 
