@@ -74,6 +74,74 @@ class _TenantRepository:
             ).fetchone()
         return self._row_dict(row)
 
+    def create_invitation(
+        self, organization_id: str, email: str, role: str, token_hash: str,
+        expires_at: Any, created_by: str,
+    ) -> dict[str, Any]:
+        if role not in {"admin", "member", "viewer"}:
+            raise ValueError("Unsupported invitation role")
+        email_normalized = email.strip().lower()
+        if not email_normalized or "@" not in email_normalized:
+            raise ValueError("A valid email is required")
+        invitation_id = str(uuid4())
+        p = self.placeholder
+        with self._connection() as connection:
+            row = connection.execute(
+                f"""
+                INSERT INTO organization_invitations
+                    (id, organization_id, email_normalized, role, token_hash,
+                     expires_at, created_by)
+                VALUES ({p}, {p}, {p}, {p}, {p}, {p}, {p})
+                RETURNING id, organization_id, email_normalized, role,
+                          expires_at, created_at
+                """,
+                (self._db_id(invitation_id), self._db_id(organization_id),
+                 email_normalized, role, token_hash, self._db_timestamp(expires_at),
+                 self._db_id(created_by)),
+            ).fetchone()
+        return self._row_dict(row)
+
+    def accept_invitation(
+        self, token_hash: str, user_id: str, email: str, now: Any
+    ) -> dict[str, Any] | None:
+        p = self.placeholder
+        email_normalized = email.strip().lower()
+        with self._connection() as connection:
+            existing = connection.execute(
+                f"""SELECT 1 FROM organization_memberships
+                    WHERE organization_id = (
+                        SELECT organization_id FROM organization_invitations
+                        WHERE token_hash = {p}
+                    ) AND user_id = {p}""",
+                (token_hash, self._db_id(user_id)),
+            ).fetchone()
+            if existing:
+                raise ValueError("User is already a member of this organization")
+            row = connection.execute(
+                f"""UPDATE organization_invitations
+                    SET accepted_at = {p}
+                    WHERE token_hash = {p} AND email_normalized = {p}
+                      AND accepted_at IS NULL AND revoked_at IS NULL
+                      AND expires_at > {p}
+                    RETURNING id, organization_id, role""",
+                (self._db_timestamp(now), token_hash, email_normalized,
+                 self._db_timestamp(now)),
+            ).fetchone()
+            if row is None:
+                return None
+            connection.execute(
+                f"""INSERT INTO organization_memberships
+                    (organization_id, user_id, role, status)
+                    VALUES ({p}, {p}, {p}, 'active')""",
+                (row["organization_id"], self._db_id(user_id), row["role"]),
+            )
+            return {
+                "invitation_id": str(row["id"]),
+                "organization_id": str(row["organization_id"]),
+                "role": row["role"],
+                "user_id": user_id,
+            }
+
     def add_member(
         self,
         organization_id: str,
