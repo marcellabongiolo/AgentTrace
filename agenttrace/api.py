@@ -49,6 +49,17 @@ class AcceptInvitationPayload(BaseModel):
     token: str = Field(min_length=32, max_length=128, pattern="^[A-Za-z0-9_-]+$")
 
 
+class OrganizationCreatePayload(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+    slug: str = Field(min_length=1, max_length=63, pattern="^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$")
+
+
+class ProjectCreatePayload(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+    slug: str = Field(min_length=1, max_length=63, pattern="^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$")
+    environment: str = Field(default="production", min_length=1, max_length=32)
+
+
 def _create_store(database_url: str | None, database_path: str | Path | None):
     if database_url:
         if not database_url.startswith(("postgresql://", "postgres://")):
@@ -230,6 +241,66 @@ def create_app(
         response.headers["Cache-Control"] = "no-store"
         organizations = app.state.tenant_repository.list_user_organizations(user["id"])
         return {"user": user, "organizations": organizations}
+
+    @app.post("/api/v1/organizations", status_code=status.HTTP_201_CREATED)
+    def create_organization(
+        payload: OrganizationCreatePayload, user: User, response: Response
+    ) -> dict:
+        repository = app.state.tenant_repository
+        if repository.get_organization_by_slug(payload.slug):
+            raise HTTPException(status_code=409, detail="Organization slug is already in use")
+        try:
+            organization = repository.create_organization_with_owner(
+                payload.name, payload.slug, user["id"]
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        app.state.tenant_audit.record(
+            organization["id"], "organization.created", "organization",
+            actor_user_id=user["id"], resource_id=organization["id"],
+        )
+        response.headers["Cache-Control"] = "no-store"
+        return {
+            "organization": organization,
+            "membership": {"role": "owner", "status": "active"},
+        }
+
+    @app.post(
+        "/api/v1/organizations/{organization_id}/projects",
+        status_code=status.HTTP_201_CREATED,
+    )
+    def create_organization_project(
+        organization_id: str,
+        payload: ProjectCreatePayload,
+        user: User,
+        response: Response,
+    ) -> dict:
+        repository = app.state.tenant_repository
+        organization = repository.get_organization(organization_id)
+        if not organization or organization["status"] != "active":
+            raise HTTPException(status_code=404, detail="Organization not found")
+        membership = repository.get_membership(organization_id, user["id"])
+        if not has_permission(membership, "projects:create"):
+            raise HTTPException(status_code=403, detail="Organization access denied")
+        if any(
+            project["slug"] == payload.slug
+            for project in repository.list_projects(organization_id)
+        ):
+            raise HTTPException(status_code=409, detail="Project slug is already in use")
+        try:
+            project = repository.create_project(
+                organization_id, payload.name, payload.slug,
+                environment=payload.environment,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        app.state.tenant_audit.record(
+            organization_id, "project.created", "project",
+            actor_user_id=user["id"], resource_id=project["id"],
+            metadata={"environment": project["environment"]},
+        )
+        response.headers["Cache-Control"] = "no-store"
+        return {"project": project}
 
     @app.post("/api/v1/auth/logout")
     def logout(
