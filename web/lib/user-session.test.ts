@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   USER_COOKIE,
   authenticateUser,
+  requestEmailVerification,
+  verifyEmailAddress,
   requestOriginMatches,
   resolveUserSession,
   revokeUserSession,
@@ -60,6 +62,45 @@ describe("persistent dashboard user sessions", () => {
       password: "a-strong-password",
     });
     expect(await authenticateUser("x", "p")).toBeNull();
+  });
+
+  it("requests signup without receiving or exposing a verification token", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(
+      JSON.stringify({ message: "If this address can be registered, a verification link will be sent." }),
+      { status: 202, headers: { "Content-Type": "application/json" } },
+    ));
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(requestEmailVerification("new@example.test")).resolves.toEqual({
+      status: 202,
+      retryAfter: null,
+    });
+    const [url, options] = fetchMock.mock.calls[0] as [URL, RequestInit];
+    expect(String(url)).toBe("http://api:8000/api/v1/auth/signup");
+    expect(options.method).toBe("POST");
+    expect(options.cache).toBe("no-store");
+    expect(JSON.parse(String(options.body))).toEqual({ email: "new@example.test" });
+  });
+
+  it("submits the email token and chosen password server-side", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(
+      JSON.stringify({ verified: true }),
+      { status: 200, headers: { "Content-Type": "application/json" } },
+    ));
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(verifyEmailAddress(token, "a-strong-password")).resolves.toEqual({
+      status: 200,
+      retryAfter: null,
+    });
+    const [url, options] = fetchMock.mock.calls[0] as [URL, RequestInit];
+    expect(String(url)).toBe("http://api:8000/api/v1/auth/verify-email");
+    expect(JSON.parse(String(options.body))).toEqual({
+      token,
+      password: "a-strong-password",
+    });
+    await expect(verifyEmailAddress("invalid", "weak")).resolves.toEqual({
+      status: 400,
+      retryAfter: null,
+    });
   });
 
   it("resolves organization memberships without exposing the token to the browser", async () => {
