@@ -21,7 +21,7 @@ def test_sqlite_tenant_schema_is_created_and_migration_is_idempotent(tmp_path):
             )
         }
 
-    assert versions == [(1,), (2,), (3,), (4,), (5,), (6,), (7,), (8,)]
+    assert versions == [(1,), (2,), (3,), (4,), (5,), (6,), (7,), (8,), (9,)]
     assert {
         "organizations",
         "users",
