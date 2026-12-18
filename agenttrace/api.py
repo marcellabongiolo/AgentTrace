@@ -10,7 +10,7 @@ from typing import Annotated
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Response, status
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from .diagnostic_report import diagnostic_report
 from .email_delivery import SMTPEmailSender
@@ -36,8 +36,13 @@ class LoginPayload(BaseModel):
 class SignupPayload(BaseModel):
     email: str = Field(
         min_length=6, max_length=320,
-        pattern=r"^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$",
+        pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$",
     )
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def normalize_email(cls, value: object) -> object:
+        return value.strip().casefold() if isinstance(value, str) else value
 
 
 class VerifyEmailPayload(BaseModel):
@@ -186,20 +191,22 @@ def create_app(
             raise ValueError(
                 "Public signup requires a configured TLS SMTP email sender"
             )
-    app.state.public_signup_enabled = bool(public_signup_enabled)
-    app.state.email_sender = email_sender
-    app.state.dashboard_origin = os.getenv(
+    public_dashboard_origin = os.getenv(
         "AGENTTRACE_DASHBOARD_ORIGIN", "http://localhost:3000"
     )
-    if app.state.public_signup_enabled:
+    if public_signup_enabled:
         try:
             SMTPEmailSender.verification_url(
-                "startup-validation-token", app.state.dashboard_origin
+                "startup-validation-token", public_dashboard_origin
             )
         except ValueError as exc:
             raise ValueError(
                 "Public signup requires a valid AGENTTRACE_DASHBOARD_ORIGIN"
             ) from exc
+
+    app.state.public_signup_enabled = bool(public_signup_enabled)
+    app.state.email_sender = email_sender
+    app.state.dashboard_origin = public_dashboard_origin
     app.state.tenant_telemetry = TenantTelemetryRepository(app.state.store)
     app.state.project_keys = TenantProjectKeyService(app.state.tenant_repository)
     app.state.tenant_audit = TenantAuditRepository(app.state.tenant_repository)
