@@ -86,6 +86,7 @@ export default function LoginPage({
         {error && <p role="alert" style={{ color: "#fca5a5" }}>{error}</p>}
         <button type="submit" disabled={busy || userLoginUnavailable} style={{ padding: "10px 18px" }}>{busy ? "Signing in..." : "Sign in"}</button>
         </form>
+        <p><a href="/register" style={{ color: "#a5b4fc" }}>Create an account</a></p>
         {legacyLoginAvailable && (
           <section style={{ borderTop: "1px solid #334155", marginTop: 24, paddingTop: 16 }}>
             <h2 style={{ fontSize: 16 }}>Local administrator login</h2>
