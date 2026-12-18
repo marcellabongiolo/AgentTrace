@@ -22,6 +22,7 @@ from .tenant_telemetry import TenantTelemetryRepository
 from .tenant_keys import ProjectKeyError, TenantProjectKeyService
 from .tenant_key_listing import list_project_keys
 from .tenant_audit import TenantAuditRepository
+from .tenant_rate_limit import RateLimitExceeded, TenantRateLimiter
 
 
 class LoginPayload(BaseModel):
@@ -115,6 +116,7 @@ def create_app(
     allow_anonymous: bool | None = None,
     redaction_patterns: list[str] | None = None,
     database_url: str | None = None,
+    rate_limit_secret: str | None = None,
 ) -> FastAPI:
     app = FastAPI(
         title="TracePilot API",
@@ -149,6 +151,16 @@ def create_app(
     else:
         app.state.tenant_repository = SQLiteTenantRepository(app.state.store)
     app.state.tenant_auth = TenantAuthService(app.state.tenant_repository)
+    stable_rate_limit_secret = (
+        rate_limit_secret
+        or os.getenv("AGENTTRACE_RATE_LIMIT_SECRET")
+        or configured_key
+        or (sorted(credentials)[0] if credentials else None)
+        or secrets.token_urlsafe(32)
+    )
+    app.state.tenant_rate_limiter = TenantRateLimiter(
+        app.state.tenant_repository, stable_rate_limit_secret
+    )
     app.state.tenant_telemetry = TenantTelemetryRepository(app.state.store)
     app.state.project_keys = TenantProjectKeyService(app.state.tenant_repository)
     app.state.tenant_audit = TenantAuditRepository(app.state.tenant_repository)
@@ -213,6 +225,19 @@ def create_app(
     @app.post("/api/v1/auth/login")
     def login(payload: LoginPayload, response: Response) -> dict:
         response.headers["Cache-Control"] = "no-store"
+        try:
+            app.state.tenant_rate_limiter.check(
+                "auth-login-email",
+                payload.email,
+                max_attempts=10,
+                window_seconds=900,
+            )
+        except RateLimitExceeded as exc:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Too many login attempts. Try again later.",
+                headers={"Retry-After": str(exc.retry_after_seconds), "Cache-Control": "no-store"},
+            ) from exc
         try:
             user, session_token = app.state.tenant_auth.authenticate(
                 payload.email, payload.password

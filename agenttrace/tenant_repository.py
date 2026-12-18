@@ -334,6 +334,51 @@ class _TenantRepository:
             ).fetchall()
         return [self._row_dict(row) for row in rows]
 
+    def consume_rate_limit(
+        self,
+        bucket_key: str,
+        now_epoch: int,
+        window_seconds: int,
+    ) -> tuple[int, int]:
+        """Atomically increment a fixed-window bucket shared by all API workers."""
+        p = self.placeholder
+        with self._connection() as connection:
+            connection.execute(
+                f"DELETE FROM auth_rate_limit_buckets WHERE updated_at < {p}",
+                (now_epoch - 86400,),
+            )
+            row = connection.execute(
+                f"""
+                INSERT INTO auth_rate_limit_buckets
+                    (bucket_key, window_started_at, attempt_count, updated_at)
+                VALUES ({p}, {p}, 1, {p})
+                ON CONFLICT (bucket_key) DO UPDATE SET
+                    attempt_count = CASE
+                        WHEN auth_rate_limit_buckets.window_started_at + {p} <= {p}
+                        THEN 1
+                        ELSE auth_rate_limit_buckets.attempt_count + 1
+                    END,
+                    window_started_at = CASE
+                        WHEN auth_rate_limit_buckets.window_started_at + {p} <= {p}
+                        THEN excluded.window_started_at
+                        ELSE auth_rate_limit_buckets.window_started_at
+                    END,
+                    updated_at = excluded.updated_at
+                RETURNING attempt_count, window_started_at
+                """,
+                (
+                    bucket_key,
+                    now_epoch,
+                    now_epoch,
+                    window_seconds,
+                    now_epoch,
+                    window_seconds,
+                    now_epoch,
+                ),
+            ).fetchone()
+        result = self._row_dict(row)
+        return int(result["attempt_count"]), int(result["window_started_at"])
+
     def get_user_by_email(self, email: str) -> dict[str, Any] | None:
         p = self.placeholder
         with self._connection() as connection:

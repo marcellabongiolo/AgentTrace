@@ -8,6 +8,7 @@ services:
       AGENTTRACE_DATABASE: /data/agenttrace.db
       AGENTTRACE_CORS_ORIGINS: http://localhost:3000
       AGENTTRACE_API_KEY: ${AGENTTRACE_API_KEY:?Set AGENTTRACE_API_KEY before starting}
+      AGENTTRACE_RATE_LIMIT_SECRET: ${AGENTTRACE_RATE_LIMIT_SECRET:-}
     ports:
       - "127.0.0.1:8000:8000"
     volumes:
