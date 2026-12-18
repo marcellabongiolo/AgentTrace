@@ -78,6 +78,7 @@ def test_postgres_schema_migrations_are_recorded():
             "organization_invitations",
             "auth_rate_limit_buckets",
             "email_verification_tokens",
+            "password_reset_tokens",
         }
     finally:
         store.close()
