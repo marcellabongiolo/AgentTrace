@@ -23,6 +23,7 @@ from .tenant_keys import ProjectKeyError, TenantProjectKeyService
 from .tenant_key_listing import list_project_keys
 from .tenant_audit import TenantAuditRepository
 from .tenant_rate_limit import RateLimitExceeded, TenantRateLimiter
+from .email_verification import router as email_verification_router
 
 
 class LoginPayload(BaseModel):
@@ -720,6 +721,7 @@ def create_app(
                 payloads.append(payload)
         return diagnostic_report(payloads)
 
+    app.include_router(email_verification_router)
     return app
 
 
