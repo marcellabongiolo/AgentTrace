@@ -34,12 +34,24 @@ def test_reset_changes_password_and_revokes_existing_sessions(repository):
     service.authenticate("reset@example.com", "new password long enough", now=now + timedelta(minutes=2))
 
 
-def test_reset_token_is_single_use_and_expired_tokens_are_rejected(repository):
+def test_expired_reset_token_is_rejected(repository):
     now = datetime(2026, 1, 1, tzinfo=timezone.utc)
     token = _issue_reset_token(repository, "reset@example.com", now)
     assert token
-    assert not _consume_reset_token(repository, token, "new password long enough", now + timedelta(minutes=31))
-    assert not _consume_reset_token(repository, token, "new password long enough", now + timedelta(minutes=2))
+    assert not _consume_reset_token(
+        repository, token, "new password long enough", now + timedelta(minutes=31)
+    )
+
+
+def test_reset_token_can_only_be_used_once(repository):
+    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    token = _issue_reset_token(repository, "reset@example.com", now)
+    assert token
+    consumed_at = now + timedelta(minutes=1)
+    assert _consume_reset_token(repository, token, "new password long enough", consumed_at)
+    assert not _consume_reset_token(
+        repository, token, "another password long enough", consumed_at + timedelta(minutes=1)
+    )
 
 
 def test_unknown_email_does_not_issue_token(repository):
