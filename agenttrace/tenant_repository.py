@@ -433,6 +433,19 @@ class _TenantRepository:
             ).fetchone()
         return self._row_dict(row) if row else None
 
+    def email_verification_token_is_valid(
+        self, token_hash: str, now: Any
+    ) -> bool:
+        p = self.placeholder
+        with self._connection() as connection:
+            row = connection.execute(
+                f"""SELECT 1 FROM email_verification_tokens
+                    WHERE token_hash = {p} AND consumed_at IS NULL
+                      AND expires_at > {p}""",
+                (token_hash, self._db_timestamp(now)),
+            ).fetchone()
+        return row is not None
+
     def consume_email_verification(
         self, token_hash: str, password_hash: str, now: Any
     ) -> dict[str, Any] | None:
