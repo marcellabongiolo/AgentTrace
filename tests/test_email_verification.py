@@ -1,8 +1,6 @@
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
 
 from agenttrace.email_verification import _consume_verification, _create_pending_account
 from agenttrace.storage import TraceStore
