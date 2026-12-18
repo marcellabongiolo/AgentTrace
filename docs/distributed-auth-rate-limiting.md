@@ -2,15 +2,19 @@
 
 ## Status
 
-The authentication API now applies a persistent account-level limit to
-`POST /api/v1/auth/login`. The counter is stored in the same database as
-tenant identity and uses atomic upserts, so API workers sharing that database
-also share the attempt budget.
+The authentication API applies persistent identifier-level limits to
+`POST /api/v1/auth/login`, `POST /api/v1/auth/signup`, and
+`POST /api/v1/auth/verify-email`. Counters are stored in the same database as
+tenant identity and use atomic upserts, so API workers sharing that database
+also share the attempt budgets. Public signup remains disabled by default.
 
 ## Current policy
 
-- Ten login attempts per normalized account identifier in a fixed 15-minute
+- Login: ten attempts per normalized account identifier in a fixed 15-minute
   window.
+- Signup: three attempts per normalized email identifier in a one-hour window.
+- Email verification: ten attempts per token fingerprint in a fixed 15-minute
+  window. Invalid tokens are checked against storage before password hashing.
 - The counter is incremented before credential verification, so both successful
   and unsuccessful attempts consume the budget.
 - The API returns HTTP 429 and a `Retry-After` header after the budget is
@@ -37,10 +41,13 @@ Production ingress should also enforce distributed per-IP and request-volume
 limits, and the API should remain on a private network behind the dashboard or
 an appropriately configured gateway.
 
-The rate limiter currently protects the backend user-login endpoint only. It
-does not automatically protect public signup, email verification, password
-recovery, invitation creation, or project ingestion. Those flows need
-endpoint-specific budgets before public exposure.
+These database-backed budgets protect login, opt-in signup, and email-token
+verification. They do not provide a distributed IP/request-volume limit and do
+not automatically protect password recovery, invitation creation, or project
+ingestion. Each public flow still needs endpoint-specific budgets and ingress
+controls before public exposure. Signup also uses a process-local per-IP limit
+in the Next.js same-origin route; that local safeguard is not a substitute for
+distributed limits at the reverse proxy or gateway.
 
 Changing the rate-limit secret changes the HMAC fingerprints and effectively
 starts new buckets. Do not rotate it casually while a window is active.

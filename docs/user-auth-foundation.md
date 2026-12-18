@@ -2,7 +2,7 @@
 
 ## Status
 
-This is an internal implementation foundation, not a hosted SaaS release. The Next.js login page now supports persistent individual user authentication through the backend API and sets an HttpOnly browser cookie. The account page displays the signed-in identity and active organization memberships. The legacy shared-password login remains available for the original local telemetry dashboard.
+This is an internal implementation foundation, not a hosted SaaS release. The Next.js login page supports persistent individual user authentication through the backend API and sets an HttpOnly browser cookie. An opt-in email verification flow can create pending accounts; signup remains disabled by default. The account page displays the signed-in identity and active organization memberships. The legacy shared-password login remains available for the original local telemetry dashboard.
 
 ## Included
 
@@ -11,6 +11,7 @@ This is an internal implementation foundation, not a hosted SaaS release. The Ne
 - Eight-hour session expiry and server-side revocation.
 - Password hashing with salted PBKDF2-HMAC-SHA256 (600,000 iterations).
 - Authentication rejects users unless their account status is `active`.
+- Opt-in signup creates `pending_verification` users without a password; an email token must be consumed before the user chooses a password and the account becomes active.
 - Backend endpoints for login, current-user/organization lookup, and logout.
 - Organization lookup returns only active memberships in active organizations.
 - Next.js server-side login exchanges credentials with the backend and stores the returned opaque token in an HttpOnly, SameSite=Lax cookie (Secure on HTTPS).
@@ -21,13 +22,13 @@ This is an internal implementation foundation, not a hosted SaaS release. The Ne
 
 | Method | Endpoint | Purpose |
 | --- | --- | --- |
-| POST | `/api/v1/auth/login` | Verify an active account and issue a session token |
+| POST | `/api/v1/auth/signup` | Create a pending account and send a verification link (opt-in) |\n| POST | `/api/v1/auth/verify-email` | Consume the verification token and set the account password |\n| POST | `/api/v1/auth/login` | Verify an active account and issue a session token |
 | GET | `/api/v1/auth/me` | Resolve the session and list active organization memberships |
 | POST | `/api/v1/auth/logout` | Revoke the supplied session |
 
 The login response contains the raw session token exactly once. Send it to the other endpoints in the `X-AgentTrace-Session` header. Auth responses use `Cache-Control: no-store`. The Next.js server calls these endpoints and stores the token in the `agenttrace_user_session` HttpOnly cookie. It never exposes the token to browser JavaScript, local storage, or client-side API responses. The cookie is SameSite=Lax and Secure when the configured dashboard origin uses HTTPS.
 
-The API must remain on a private upstream network behind the dashboard/server boundary or an appropriately configured gateway. The login endpoint now has database-backed account-level throttling. Set the same `AGENTTRACE_RATE_LIMIT_SECRET` on every API instance to share the HMAC fingerprints and attempt budgets; the configured API key is used as a fallback. This does not replace distributed per-IP limits at the ingress, and the endpoint is not yet a public customer login surface.
+The API must remain on a private upstream network behind the dashboard/server boundary or an appropriately configured gateway. Login and signup now have database-backed per-identifier throttling. Set the same `AGENTTRACE_RATE_LIMIT_SECRET` on every API instance to share the HMAC fingerprints and attempt budgets; the configured API key is used as a fallback. This does not replace distributed per-IP limits at the ingress, and the auth surface is not yet ready for public customer traffic.
 
 ## Deliberate boundaries
 
@@ -38,7 +39,7 @@ The API must remain on a private upstream network behind the dashboard/server bo
 - Existing ingestion API keys remain separate and unchanged.
 - The role helper is a policy primitive, not a complete authorization layer for telemetry. Before tenant data is exposed, every route must resolve a session, load the membership for the selected organization, check the requested action with `has_permission`, and use tenant-scoped repository methods. The current telemetry query routes remain protected by the existing project API-key model.
 
-No public onboarding should be enabled until distributed per-IP throttling at the ingress, email verification and recovery, audit events, tenant-aware telemetry ownership, organization/project selection, per-request RBAC, and cross-tenant endpoint tests are complete. Database-backed per-account login throttling is implemented; see the [rate-limit guide](distributed-auth-rate-limiting.md). The browser login/logout routes validate the exact configured Origin; the account cookie is HttpOnly and SameSite=Lax.
+No public onboarding should be enabled until distributed per-IP throttling at the ingress, account recovery, audit coverage, tenant-aware telemetry ownership, organization/project selection, per-request RBAC, and cross-tenant endpoint tests are complete. Database-backed per-account login/signup throttling and opt-in email verification are implemented; see the [rate-limit guide](distributed-auth-rate-limiting.md) and [verified signup guide](email-verification-signup.md). The browser login/logout routes validate the exact configured Origin; the account cookie is HttpOnly and SameSite=Lax.
 
 ## Session contract
 

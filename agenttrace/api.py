@@ -1,22 +1,23 @@
 import hashlib
 import hmac
 import json
+import logging
 import os
 import secrets
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, Response, status
+from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Query, Response, status
 from fastapi.middleware.cors import CORSMiddleware
-from datetime import datetime, timedelta, timezone
-
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from .diagnostic_report import diagnostic_report
+from .email_delivery import SMTPEmailSender
 from .redaction import TelemetryRedactor
 from .schemas import TracePayload
 from .storage import TraceStore
-from .tenant_auth import AuthenticationError, TenantAuthService, has_permission
+from .tenant_auth import AuthenticationError, TenantAuthService, has_permission, hash_password
 from .tenant_repository import SQLiteTenantRepository
 from .tenant_telemetry import TenantTelemetryRepository
 from .tenant_keys import ProjectKeyError, TenantProjectKeyService
@@ -24,10 +25,47 @@ from .tenant_key_listing import list_project_keys
 from .tenant_audit import TenantAuditRepository
 from .tenant_rate_limit import RateLimitExceeded, TenantRateLimiter
 
+logger = logging.getLogger(__name__)
+
+
+def _deliver_verification_email(
+    sender,
+    repository,
+    recipient: str,
+    raw_token: str,
+    dashboard_origin: str,
+    token_hash: str,
+) -> None:
+    try:
+        verification_url = SMTPEmailSender.verification_url(
+            raw_token, dashboard_origin
+        )
+        sender.send_verification(recipient, verification_url, 30)
+    except Exception:
+        repository.revoke_email_verification(token_hash)
+        logger.warning("Email verification delivery failed")
+
 
 class LoginPayload(BaseModel):
     email: str = Field(min_length=3, max_length=320)
     password: str = Field(min_length=1, max_length=1024)
+
+
+class SignupPayload(BaseModel):
+    email: str = Field(
+        min_length=6, max_length=320,
+        pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$",
+    )
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def normalize_email(cls, value: object) -> object:
+        return value.strip().lower() if isinstance(value, str) else value
+
+
+class VerifyEmailPayload(BaseModel):
+    token: str = Field(min_length=32, max_length=128, pattern="^[A-Za-z0-9_-]+$")
+    password: str = Field(min_length=12, max_length=1024)
 
 
 class ProjectKeyPayload(BaseModel):
@@ -117,6 +155,8 @@ def create_app(
     redaction_patterns: list[str] | None = None,
     database_url: str | None = None,
     rate_limit_secret: str | None = None,
+    public_signup_enabled: bool | None = None,
+    email_sender: SMTPEmailSender | None = None,
 ) -> FastAPI:
     app = FastAPI(
         title="TracePilot API",
@@ -128,6 +168,27 @@ def create_app(
     credentials = _load_project_keys(configured_key, project_keys)
     if allow_anonymous is None:
         allow_anonymous = os.getenv("AGENTTRACE_ALLOW_ANONYMOUS") == "1"
+
+    if public_signup_enabled is None:
+        public_signup_enabled = os.getenv("AGENTTRACE_PUBLIC_SIGNUP_ENABLED") == "1"
+    if public_signup_enabled and email_sender is None:
+        email_sender = SMTPEmailSender.from_environment()
+        if email_sender is None:
+            raise ValueError(
+                "Public signup requires a configured TLS SMTP email sender"
+            )
+    public_dashboard_origin = os.getenv(
+        "AGENTTRACE_DASHBOARD_ORIGIN", "http://localhost:3000"
+    )
+    if public_signup_enabled:
+        try:
+            SMTPEmailSender.verification_url(
+                "startup-validation-token", public_dashboard_origin
+            )
+        except ValueError as exc:
+            raise ValueError(
+                "Public signup requires a valid AGENTTRACE_DASHBOARD_ORIGIN"
+            ) from exc
 
     if redaction_patterns is None:
         configured_patterns = os.getenv("AGENTTRACE_REDACTION_PATTERNS", "")
@@ -161,6 +222,9 @@ def create_app(
     app.state.tenant_rate_limiter = TenantRateLimiter(
         app.state.tenant_repository, stable_rate_limit_secret
     )
+    app.state.public_signup_enabled = bool(public_signup_enabled)
+    app.state.email_sender = email_sender
+    app.state.dashboard_origin = public_dashboard_origin
     app.state.tenant_telemetry = TenantTelemetryRepository(app.state.store)
     app.state.project_keys = TenantProjectKeyService(app.state.tenant_repository)
     app.state.tenant_audit = TenantAuditRepository(app.state.tenant_repository)
@@ -221,6 +285,103 @@ def create_app(
     @app.get("/health")
     def health() -> dict[str, str]:
         return {"status": "ok"}
+
+    @app.post("/api/v1/auth/signup", status_code=status.HTTP_202_ACCEPTED)
+    def signup(
+        payload: SignupPayload,
+        response: Response,
+        background_tasks: BackgroundTasks,
+    ) -> dict[str, str]:
+        response.headers["Cache-Control"] = "no-store"
+        if not app.state.public_signup_enabled or app.state.email_sender is None:
+            raise HTTPException(status_code=404, detail="Signup is not enabled")
+        try:
+            app.state.tenant_rate_limiter.check(
+                "auth-signup-email",
+                payload.email,
+                max_attempts=3,
+                window_seconds=3600,
+            )
+        except RateLimitExceeded as exc:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Too many signup requests. Try again later.",
+                headers={
+                    "Retry-After": str(exc.retry_after_seconds),
+                    "Cache-Control": "no-store",
+                },
+            ) from exc
+
+        generic_message = (
+            "If this address can be registered, a verification link will be sent."
+        )
+        user = app.state.tenant_repository.get_or_create_pending_user(payload.email)
+        if user["status"] != "pending_verification":
+            return {"message": generic_message}
+
+        raw_token = secrets.token_urlsafe(32)
+        token_hash = hashlib.sha256(raw_token.encode("ascii")).hexdigest()
+        expires_at = datetime.now(timezone.utc) + timedelta(minutes=30)
+        verification = app.state.tenant_repository.create_email_verification(
+            user["id"], token_hash, expires_at
+        )
+        if verification is None:
+            return {"message": generic_message}
+        background_tasks.add_task(
+            _deliver_verification_email,
+            app.state.email_sender,
+            app.state.tenant_repository,
+            user["email_normalized"],
+            raw_token,
+            app.state.dashboard_origin,
+            token_hash,
+        )
+        return {"message": generic_message}
+
+    @app.post("/api/v1/auth/verify-email")
+    def verify_email(payload: VerifyEmailPayload, response: Response) -> dict[str, bool]:
+        response.headers["Cache-Control"] = "no-store"
+        if not app.state.public_signup_enabled:
+            raise HTTPException(status_code=404, detail="Email verification is not enabled")
+        try:
+            app.state.tenant_rate_limiter.check(
+                "auth-email-verification",
+                payload.token,
+                max_attempts=10,
+                window_seconds=900,
+            )
+        except RateLimitExceeded as exc:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Too many verification attempts. Try again later.",
+                headers={
+                    "Retry-After": str(exc.retry_after_seconds),
+                    "Cache-Control": "no-store",
+                },
+            ) from exc
+        token_hash = hashlib.sha256(payload.token.encode("ascii")).hexdigest()
+        now = datetime.now(timezone.utc)
+        if not app.state.tenant_repository.email_verification_token_is_valid(
+            token_hash, now
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Verification link is invalid, expired, or already used",
+            )
+        try:
+            user = app.state.tenant_repository.consume_email_verification(
+                token_hash,
+                hash_password(payload.password),
+                now,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        if user is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Verification link is invalid, expired, or already used",
+            )
+        return {"verified": True}
 
     @app.post("/api/v1/auth/login")
     def login(payload: LoginPayload, response: Response) -> dict:

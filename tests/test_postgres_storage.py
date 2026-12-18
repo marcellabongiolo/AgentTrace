@@ -61,9 +61,10 @@ def test_postgres_schema_migrations_are_recorded():
                     "audit_events",
                     "organization_invitations",
                     "auth_rate_limit_buckets",
+                    "email_verification_tokens",
                 ],),
             ).fetchall()
-        assert [row["version"] for row in versions] >= [1, 2, 3, 4, 5, 6, 7]
+        assert [row["version"] for row in versions] >= [1, 2, 3, 4, 5, 6, 7, 8]
         assert {row["table_name"] for row in tenant_tables} == {
             "organizations",
             "users",
@@ -75,6 +76,7 @@ def test_postgres_schema_migrations_are_recorded():
             "audit_events",
             "organization_invitations",
             "auth_rate_limit_buckets",
+            "email_verification_tokens",
         }
     finally:
         store.close()
@@ -99,6 +101,44 @@ def test_postgres_rate_limit_bucket_is_atomic_and_expires():
                 "DELETE FROM auth_rate_limit_buckets WHERE bucket_key = %s",
                 (bucket_key,),
             )
+        store.close()
+
+
+@pytest.mark.skipif(not POSTGRES_URL, reason="AGENTTRACE_TEST_POSTGRES_URL is not configured")
+def test_postgres_email_verification_is_single_use_and_activates_pending_account():
+    import hashlib
+    from datetime import datetime, timedelta, timezone
+    from uuid import uuid4
+
+    from agenttrace.tenant_auth import hash_password
+    from agenttrace.tenant_repository import PostgresTenantRepository
+
+    store = PostgresTraceStore(POSTGRES_URL)
+    repository = PostgresTenantRepository(store)
+    user_id = uuid4()
+    email = f"verify-{uuid4().hex}@example.test"
+    token = f"verify-token-{uuid4().hex}"
+    token_hash = hashlib.sha256(token.encode("ascii")).hexdigest()
+    now = datetime.now(timezone.utc)
+    try:
+        user = repository.get_or_create_pending_user(email)
+        assert user["status"] == "pending_verification"
+        repository.create_email_verification(
+            user["id"], token_hash, now + timedelta(minutes=30)
+        )
+        verified = repository.consume_email_verification(
+            token_hash, hash_password("postgres-verification-password"), now
+        )
+        assert verified is not None
+        assert verified["status"] == "active"
+        assert verified["email_verified_at"] is not None
+        assert repository.consume_email_verification(
+            token_hash, hash_password("another-postgres-password"), now
+        ) is None
+    finally:
+        with store.pool.connection() as connection:
+            connection.execute("DELETE FROM users WHERE id = %s", (user_id,))
+            connection.execute("DELETE FROM users WHERE email_normalized = %s", (email,))
         store.close()
 
 

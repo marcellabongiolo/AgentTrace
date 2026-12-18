@@ -11,15 +11,21 @@ export const getServerSideProps: GetServerSideProps = async ({ req, res }) => {
   if (verifySession(req.cookies[COOKIE])) {
     return { redirect: { destination: "/", permanent: false } };
   }
-  return { props: { userLoginUnavailable: !userAuthConfiguration(), legacyLoginAvailable: !!configuration() } };
+  return { props: {
+    userLoginUnavailable: !userAuthConfiguration(),
+    legacyLoginAvailable: !!configuration(),
+    publicSignupEnabled: process.env.AGENTTRACE_PUBLIC_SIGNUP_ENABLED === "1",
+  } };
 };
 
 export default function LoginPage({
   userLoginUnavailable = false,
   legacyLoginAvailable = false,
+  publicSignupEnabled = false,
 }: {
   userLoginUnavailable?: boolean;
   legacyLoginAvailable?: boolean;
+  publicSignupEnabled?: boolean;
 }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -86,6 +92,11 @@ export default function LoginPage({
         {error && <p role="alert" style={{ color: "#fca5a5" }}>{error}</p>}
         <button type="submit" disabled={busy || userLoginUnavailable} style={{ padding: "10px 18px" }}>{busy ? "Signing in..." : "Sign in"}</button>
         </form>
+        {publicSignupEnabled && (
+          <p style={{ marginTop: 16 }}>
+            New to TracePilot? <a href="/signup" style={{ color: "#93c5fd" }}>Create an account</a>
+          </p>
+        )}
         {legacyLoginAvailable && (
           <section style={{ borderTop: "1px solid #334155", marginTop: 24, paddingTop: 16 }}>
             <h2 style={{ fontSize: 16 }}>Local administrator login</h2>

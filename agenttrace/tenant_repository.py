@@ -379,6 +379,119 @@ class _TenantRepository:
         result = self._row_dict(row)
         return int(result["attempt_count"]), int(result["window_started_at"])
 
+    def get_or_create_pending_user(self, email: str) -> dict[str, Any]:
+        """Create an unverified account without accepting a password before email proof."""
+        normalized_email = email.strip().lower()
+        if not normalized_email or "@" not in normalized_email:
+            raise ValueError("A valid email is required")
+        user_id = str(uuid4())
+        p = self.placeholder
+        with self._connection() as connection:
+            row = connection.execute(
+                f"""
+                INSERT INTO users (id, email_normalized, status)
+                VALUES ({p}, {p}, 'pending_verification')
+                ON CONFLICT (email_normalized) DO NOTHING
+                RETURNING id, email_normalized, status
+                """,
+                (self._db_id(user_id), normalized_email),
+            ).fetchone()
+            if row is None:
+                row = connection.execute(
+                    f"""SELECT id, email_normalized, status FROM users
+                        WHERE email_normalized = {p}""",
+                    (normalized_email,),
+                ).fetchone()
+        return self._row_dict(row)
+
+    def create_email_verification(
+        self, user_id: str, token_hash: str, expires_at: Any
+    ) -> dict[str, Any] | None:
+        """Replace prior pending tokens and issue one token for an unverified account."""
+        p = self.placeholder
+        with self._connection() as connection:
+            user = connection.execute(
+                f"SELECT status FROM users WHERE id = {p}",
+                (self._db_id(user_id),),
+            ).fetchone()
+            if user is None or user["status"] != "pending_verification":
+                return None
+            connection.execute(
+                f"""DELETE FROM email_verification_tokens
+                    WHERE user_id = {p} AND consumed_at IS NULL""",
+                (self._db_id(user_id),),
+            )
+            row = connection.execute(
+                f"""
+                INSERT INTO email_verification_tokens
+                    (id, user_id, token_hash, expires_at)
+                VALUES ({p}, {p}, {p}, {p})
+                RETURNING id, user_id, expires_at
+                """,
+                (self._db_id(str(uuid4())), self._db_id(user_id), token_hash,
+                 self._db_timestamp(expires_at)),
+            ).fetchone()
+        return self._row_dict(row) if row else None
+
+    def email_verification_token_is_valid(
+        self, token_hash: str, now: Any
+    ) -> bool:
+        p = self.placeholder
+        with self._connection() as connection:
+            row = connection.execute(
+                f"""SELECT 1 FROM email_verification_tokens
+                    WHERE token_hash = {p} AND consumed_at IS NULL
+                      AND expires_at > {p}""",
+                (token_hash, self._db_timestamp(now)),
+            ).fetchone()
+        return row is not None
+
+    def consume_email_verification(
+        self, token_hash: str, password_hash: str, now: Any
+    ) -> dict[str, Any] | None:
+        """Atomically consume a live token and activate its pending account."""
+        p = self.placeholder
+        timestamp = self._db_timestamp(now)
+        with self._connection() as connection:
+            token = connection.execute(
+                f"""
+                UPDATE email_verification_tokens
+                SET consumed_at = {p}
+                WHERE token_hash = {p} AND consumed_at IS NULL
+                  AND expires_at > {p}
+                RETURNING user_id
+                """,
+                (timestamp, token_hash, timestamp),
+            ).fetchone()
+            if token is None:
+                return None
+            user = connection.execute(
+                f"""
+                UPDATE users
+                SET password_hash = {p}, status = 'active',
+                    email_verified_at = {p}, updated_at = {p}
+                WHERE id = {p} AND status = 'pending_verification'
+                RETURNING id, email_normalized, status, email_verified_at
+                """,
+                (password_hash, timestamp, timestamp, token["user_id"]),
+            ).fetchone()
+            if user is None:
+                return None
+            connection.execute(
+                f"""DELETE FROM email_verification_tokens
+                    WHERE user_id = {p} AND consumed_at IS NULL""",
+                (token["user_id"],),
+            )
+        return self._row_dict(user)
+
+    def revoke_email_verification(self, token_hash: str) -> None:
+        p = self.placeholder
+        with self._connection() as connection:
+            connection.execute(
+                f"DELETE FROM email_verification_tokens WHERE token_hash = {p}",
+                (token_hash,),
+            )
+
     def get_user_by_email(self, email: str) -> dict[str, Any] | None:
         p = self.placeholder
         with self._connection() as connection:
