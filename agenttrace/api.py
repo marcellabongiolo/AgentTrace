@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, Response, status
+from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Query, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, field_validator
 
@@ -26,6 +26,24 @@ from .tenant_audit import TenantAuditRepository
 from .tenant_rate_limit import RateLimitExceeded, TenantRateLimiter
 
 logger = logging.getLogger(__name__)
+
+
+def _deliver_verification_email(
+    sender,
+    repository,
+    recipient: str,
+    raw_token: str,
+    dashboard_origin: str,
+    token_hash: str,
+) -> None:
+    try:
+        verification_url = SMTPEmailSender.verification_url(
+            raw_token, dashboard_origin
+        )
+        sender.send_verification(recipient, verification_url, 30)
+    except Exception:
+        repository.revoke_email_verification(token_hash)
+        logger.warning("Email verification delivery failed")
 
 
 class LoginPayload(BaseModel):
@@ -269,7 +287,11 @@ def create_app(
         return {"status": "ok"}
 
     @app.post("/api/v1/auth/signup", status_code=status.HTTP_202_ACCEPTED)
-    def signup(payload: SignupPayload, response: Response) -> dict[str, str]:
+    def signup(
+        payload: SignupPayload,
+        response: Response,
+        background_tasks: BackgroundTasks,
+    ) -> dict[str, str]:
         response.headers["Cache-Control"] = "no-store"
         if not app.state.public_signup_enabled or app.state.email_sender is None:
             raise HTTPException(status_code=404, detail="Signup is not enabled")
@@ -305,16 +327,15 @@ def create_app(
         )
         if verification is None:
             return {"message": generic_message}
-        try:
-            verification_url = SMTPEmailSender.verification_url(
-                raw_token, app.state.dashboard_origin
-            )
-            app.state.email_sender.send_verification(
-                user["email_normalized"], verification_url, 30
-            )
-        except Exception:
-            app.state.tenant_repository.revoke_email_verification(token_hash)
-            logger.warning("Email verification delivery failed")
+        background_tasks.add_task(
+            _deliver_verification_email,
+            app.state.email_sender,
+            app.state.tenant_repository,
+            user["email_normalized"],
+            raw_token,
+            app.state.dashboard_origin,
+            token_hash,
+        )
         return {"message": generic_message}
 
     @app.post("/api/v1/auth/verify-email")
