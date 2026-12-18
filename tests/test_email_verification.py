@@ -41,7 +41,7 @@ def test_registration_creates_pending_user_and_hashed_single_use_token(repositor
 def test_verification_activates_account_and_token_cannot_be_reused(repository):
     now = datetime(2026, 1, 1, tzinfo=timezone.utc)
     token = _create_pending_account(repository, "person@example.com",
-                                    "correct horse battery staple", now)
+                                    "correct horse battery staple", now, "Acme AI Labs")
     assert _consume_verification(repository, token, now + timedelta(minutes=1))
     assert repository.get_user_by_email("person@example.com")["status"] == "active"
     with repository._connection() as connection:
