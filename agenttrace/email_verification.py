@@ -28,6 +28,7 @@ TOKEN_TTL = timedelta(hours=24)
 class RegisterPayload(BaseModel):
     email: str = Field(min_length=3, max_length=320)
     password: str = Field(min_length=12, max_length=1024)
+    organization_name: str = Field(min_length=2, max_length=120)
 
 
 class VerifyEmailPayload(BaseModel):
@@ -69,8 +70,14 @@ def _send_verification_email(email: str, token: str) -> None:
         client.quit()
 
 
-def _create_pending_account(repository: Any, email: str, password: str, now: datetime) -> str | None:
+def _create_pending_account(
+    repository: Any, email: str, password: str, now: datetime,
+    organization_name: str = "My Organization",
+) -> str | None:
     normalized = email.strip().lower()
+    organization_name = organization_name.strip()
+    if not 2 <= len(organization_name) <= 120:
+        raise ValueError("Organization name must contain between 2 and 120 characters")
     if repository.get_user_by_email(normalized):
         return None
     raw_token = secrets.token_urlsafe(32)
@@ -86,10 +93,10 @@ def _create_pending_account(repository: Any, email: str, password: str, now: dat
         ).fetchone()
         connection.execute(
             f"""INSERT INTO email_verification_tokens
-                (id, user_id, token_hash, expires_at)
-                VALUES ({p}, {p}, {p}, {p})""",
+                (id, user_id, token_hash, expires_at, organization_name)
+                VALUES ({p}, {p}, {p}, {p}, {p})""",
             (repository._db_id(str(uuid4())), user["id"], token_hash,
-             repository._db_timestamp(now + TOKEN_TTL)),
+             repository._db_timestamp(now + TOKEN_TTL), organization_name),
         )
     return raw_token
 
@@ -110,7 +117,7 @@ def _consume_verification(repository: Any, token: str, now: datetime) -> bool:
             f"""UPDATE email_verification_tokens
                 SET used_at = {p}
                 WHERE token_hash = {p} AND used_at IS NULL AND expires_at > {p}
-                RETURNING user_id""",
+                RETURNING user_id, organization_name""",
             (repository._db_timestamp(now), _digest(token), repository._db_timestamp(now)),
         ).fetchone()
         if row is None:
@@ -118,10 +125,29 @@ def _consume_verification(repository: Any, token: str, now: datetime) -> bool:
         updated = connection.execute(
             f"""UPDATE users SET status = 'active', email_verified_at = {p},
                 updated_at = CURRENT_TIMESTAMP
-                WHERE id = {p} AND status = 'pending_verification'""",
+                WHERE id = {p} AND status = 'pending_verification'
+                RETURNING email_normalized""",
             (repository._db_timestamp(now), row["user_id"]),
+        ).fetchone()
+        if updated is None:
+            return False
+        organization_name = row["organization_name"]
+        base_slug = re.sub(r"[^a-z0-9]+", "-", organization_name.lower()).strip("-")
+        base_slug = base_slug[:48].strip("-") or "organization"
+        organization_slug = f"{base_slug}-{uuid4().hex[:8]}"
+        organization_id = str(uuid4())
+        connection.execute(
+            f"""INSERT INTO organizations (id, name, slug)
+                VALUES ({p}, {p}, {p})""",
+            (repository._db_id(organization_id), organization_name, organization_slug),
         )
-        return updated.rowcount == 1
+        connection.execute(
+            f"""INSERT INTO organization_memberships
+                (organization_id, user_id, role, status)
+                VALUES ({p}, {p}, 'owner', 'active')""",
+            (repository._db_id(organization_id), row["user_id"]),
+        )
+        return True
 
 
 @router.post("/register", status_code=status.HTTP_202_ACCEPTED)
@@ -142,7 +168,8 @@ def register(payload: RegisterPayload, request: Request, response: Response) -> 
     if not os.getenv("AGENTTRACE_SMTP_HOST") or not os.getenv("AGENTTRACE_EMAIL_FROM"):
         raise HTTPException(status_code=503, detail="Email delivery is not configured")
     token = _create_pending_account(
-        request.app.state.tenant_repository, email, payload.password, datetime.now(timezone.utc)
+        request.app.state.tenant_repository, email, payload.password,
+        datetime.now(timezone.utc), payload.organization_name
     )
     if token:
         try:
