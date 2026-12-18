@@ -19,7 +19,7 @@ def repository(tmp_path):
 def test_registration_creates_pending_user_and_hashed_single_use_token(repository):
     now = datetime(2026, 1, 1, tzinfo=timezone.utc)
     token = _create_pending_account(repository, "Person@Example.com",
-                                    "correct horse battery staple", now)
+                                    "correct horse battery staple", now, "Acme AI Labs")
     assert token
     user = repository.get_user_by_email("person@example.com")
     assert user["status"] == "pending_verification"
@@ -44,6 +44,18 @@ def test_verification_activates_account_and_token_cannot_be_reused(repository):
                                     "correct horse battery staple", now)
     assert _consume_verification(repository, token, now + timedelta(minutes=1))
     assert repository.get_user_by_email("person@example.com")["status"] == "active"
+    with repository._connection() as connection:
+        organization = connection.execute(
+            """SELECT o.name, o.slug, m.role, m.status
+               FROM organizations o
+               JOIN organization_memberships m ON m.organization_id = o.id
+               WHERE m.user_id = ?""",
+            (repository.get_user_by_email("person@example.com")["id"],),
+        ).fetchone()
+    assert organization["name"] == "Acme AI Labs"
+    assert organization["slug"].startswith("acme-ai-labs-")
+    assert organization["role"] == "owner"
+    assert organization["status"] == "active"
     assert not _consume_verification(repository, token, now + timedelta(minutes=2))
 
 
@@ -53,3 +65,5 @@ def test_expired_verification_token_is_rejected(repository):
                                     "correct horse battery staple", now)
     assert not _consume_verification(repository, token, now + timedelta(hours=25))
     assert repository.get_user_by_email("person@example.com")["status"] == "pending_verification"
+    with repository._connection() as connection:
+        assert connection.execute("SELECT COUNT(*) FROM organizations").fetchone()[0] == 0
