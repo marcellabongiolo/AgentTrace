@@ -381,7 +381,7 @@ class _TenantRepository:
 
     def get_or_create_pending_user(self, email: str) -> dict[str, Any]:
         """Create an unverified account without accepting a password before email proof."""
-        normalized_email = email.strip().casefold()
+        normalized_email = email.strip().lower()
         if not normalized_email or "@" not in normalized_email:
             raise ValueError("A valid email is required")
         user_id = str(uuid4())
