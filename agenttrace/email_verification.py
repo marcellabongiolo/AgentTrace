@@ -128,7 +128,7 @@ def _consume_verification(repository: Any, token: str, now: datetime) -> bool:
 def register(payload: RegisterPayload, request: Request, response: Response) -> dict[str, str]:
     response.headers["Cache-Control"] = "no-store"
     email = payload.email.strip().lower()
-    if not re.fullmatch(r"[^@\\s]+@[^@\\s]+\\.[^@\\s]+", email):
+    if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
         raise HTTPException(status_code=422, detail="A valid email address is required")
     try:
         request.app.state.tenant_rate_limiter.check(
