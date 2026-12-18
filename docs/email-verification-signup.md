@@ -36,8 +36,9 @@ history before submitting the token. Tokens expire after 30 minutes.
 - The existing Next.js BFF also applies a process-local per-IP request limit.
   This is not a distributed IP limiter and does not replace edge/gateway
   protection.
-- Email delivery failures revoke the newly issued token and do not expose SMTP
-  details or account existence in the API response. The user can retry later.
+- Email delivery runs in an in-process background task after the generic HTTP
+  response. Delivery failures revoke the newly issued token and do not expose
+  SMTP details or account existence in the API response. The user can retry later.
 
 ## Configuration
 
@@ -77,9 +78,10 @@ behind that server boundary or a trusted gateway.
 ## Release gates and limitations
 
 This implementation does not include password reset/recovery, resend-specific
-UX, email delivery queues/retries, bounce handling, provider webhooks, CAPTCHA,
-or distributed per-IP rate limiting. Delivery is synchronous and relies on
-SMTP availability. The email verification table has SQLite migration version
+UX, a durable email queue/retries, bounce handling, provider webhooks, CAPTCHA,
+or distributed per-IP rate limiting. The background delivery task is not
+durable and relies on SMTP availability; a process exit can interrupt an
+in-flight send. The email verification table has SQLite migration version
 7 and PostgreSQL migration version 8.
 
 Keep public signup disabled until distributed per-IP/request-volume limits are
