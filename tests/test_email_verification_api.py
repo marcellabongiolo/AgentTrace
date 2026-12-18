@@ -108,6 +108,33 @@ def test_signup_requires_email_proof_before_user_can_authenticate(tmp_path):
     assert successful_login.json()["session_token"]
 
 
+def test_resending_signup_invalidates_previous_unconsumed_token(tmp_path):
+    sender = RecordingEmailSender()
+    app = _signup_app(tmp_path, sender)
+    client = TestClient(app)
+
+    for _ in range(2):
+        response = client.post(
+            "/api/v1/auth/signup", json={"email": "resend@example.test"}
+        )
+        assert response.status_code == 202
+
+    first_token = urlsplit(sender.messages[0][1]).fragment.removeprefix("token=")
+    second_token = urlsplit(sender.messages[1][1]).fragment.removeprefix("token=")
+    assert first_token != second_token
+
+    stale = client.post(
+        "/api/v1/auth/verify-email",
+        json={"token": first_token, "password": "a-strong-password-123"},
+    )
+    assert stale.status_code == 400
+    latest = client.post(
+        "/api/v1/auth/verify-email",
+        json={"token": second_token, "password": "a-strong-password-123"},
+    )
+    assert latest.status_code == 200
+
+
 def test_signup_response_does_not_disclose_existing_active_accounts(tmp_path):
     sender = RecordingEmailSender()
     app = _signup_app(tmp_path, sender)
