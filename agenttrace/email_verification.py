@@ -94,6 +94,15 @@ def _create_pending_account(repository: Any, email: str, password: str, now: dat
     return raw_token
 
 
+def _delete_pending_account(repository: Any, email: str) -> None:
+    p = repository.placeholder
+    with repository._connection() as connection:
+        connection.execute(
+            f"DELETE FROM users WHERE email_normalized = {p} AND status = 'pending_verification'",
+            (email.strip().lower(),),
+        )
+
+
 def _consume_verification(repository: Any, token: str, now: datetime) -> bool:
     p = repository.placeholder
     with repository._connection() as connection:
@@ -130,6 +139,8 @@ def register(payload: RegisterPayload, request: Request, response: Response) -> 
             status_code=429, detail="Too many registration attempts. Try again later.",
             headers={"Retry-After": str(exc.retry_after_seconds)},
         ) from exc
+    if not os.getenv("AGENTTRACE_SMTP_HOST") or not os.getenv("AGENTTRACE_EMAIL_FROM"):
+        raise HTTPException(status_code=503, detail="Email delivery is not configured")
     token = _create_pending_account(
         request.app.state.tenant_repository, email, payload.password, datetime.now(timezone.utc)
     )
@@ -137,7 +148,7 @@ def register(payload: RegisterPayload, request: Request, response: Response) -> 
         try:
             _send_verification_email(email, token)
         except Exception as exc:
-            # Keep the account pending; a future resend endpoint can issue a fresh token.
+            _delete_pending_account(request.app.state.tenant_repository, email)
             raise HTTPException(
                 status_code=503, detail="Email delivery is temporarily unavailable"
             ) from exc
