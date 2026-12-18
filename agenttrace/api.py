@@ -151,6 +151,27 @@ def create_app(
     if allow_anonymous is None:
         allow_anonymous = os.getenv("AGENTTRACE_ALLOW_ANONYMOUS") == "1"
 
+    if public_signup_enabled is None:
+        public_signup_enabled = os.getenv("AGENTTRACE_PUBLIC_SIGNUP_ENABLED") == "1"
+    if public_signup_enabled and email_sender is None:
+        email_sender = SMTPEmailSender.from_environment()
+        if email_sender is None:
+            raise ValueError(
+                "Public signup requires a configured TLS SMTP email sender"
+            )
+    public_dashboard_origin = os.getenv(
+        "AGENTTRACE_DASHBOARD_ORIGIN", "http://localhost:3000"
+    )
+    if public_signup_enabled:
+        try:
+            SMTPEmailSender.verification_url(
+                "startup-validation-token", public_dashboard_origin
+            )
+        except ValueError as exc:
+            raise ValueError(
+                "Public signup requires a valid AGENTTRACE_DASHBOARD_ORIGIN"
+            ) from exc
+
     if redaction_patterns is None:
         configured_patterns = os.getenv("AGENTTRACE_REDACTION_PATTERNS", "")
         try:
@@ -183,27 +204,6 @@ def create_app(
     app.state.tenant_rate_limiter = TenantRateLimiter(
         app.state.tenant_repository, stable_rate_limit_secret
     )
-    if public_signup_enabled is None:
-        public_signup_enabled = os.getenv("AGENTTRACE_PUBLIC_SIGNUP_ENABLED") == "1"
-    if public_signup_enabled and email_sender is None:
-        email_sender = SMTPEmailSender.from_environment()
-        if email_sender is None:
-            raise ValueError(
-                "Public signup requires a configured TLS SMTP email sender"
-            )
-    public_dashboard_origin = os.getenv(
-        "AGENTTRACE_DASHBOARD_ORIGIN", "http://localhost:3000"
-    )
-    if public_signup_enabled:
-        try:
-            SMTPEmailSender.verification_url(
-                "startup-validation-token", public_dashboard_origin
-            )
-        except ValueError as exc:
-            raise ValueError(
-                "Public signup requires a valid AGENTTRACE_DASHBOARD_ORIGIN"
-            ) from exc
-
     app.state.public_signup_enabled = bool(public_signup_enabled)
     app.state.email_sender = email_sender
     app.state.dashboard_origin = public_dashboard_origin
