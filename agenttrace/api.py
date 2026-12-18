@@ -60,7 +60,7 @@ class SignupPayload(BaseModel):
     @field_validator("email", mode="before")
     @classmethod
     def normalize_email(cls, value: object) -> object:
-        return value.strip().casefold() if isinstance(value, str) else value
+        return value.strip().lower() if isinstance(value, str) else value
 
 
 class VerifyEmailPayload(BaseModel):
