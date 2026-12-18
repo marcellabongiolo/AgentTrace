@@ -39,6 +39,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
   if (result.status === 404) return res.status(404).json({ error: "Signup is not enabled" });
   if (result.status === 429) return res.status(429).json({ error: "Try again later" });
-  if (result.status === 400) return res.status(400).json({ error: "A valid email address is required" });
+  if (result.status === 400 || result.status === 422) return res.status(400).json({ error: "A valid email address is required" });
   return res.status(502).json({ error: "Signup service unavailable" });
 }
