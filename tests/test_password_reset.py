@@ -4,7 +4,7 @@ import pytest
 
 from agenttrace.password_reset import _consume_reset_token, _issue_reset_token
 from agenttrace.storage import TraceStore
-from agenttrace.tenant_auth import AuthenticationError, TenantAuthService
+from agenttrace.tenant_auth import AuthenticationError, TenantAuthService, hash_password
 from agenttrace.tenant_repository import SQLiteTenantRepository
 
 
@@ -12,9 +12,7 @@ from agenttrace.tenant_repository import SQLiteTenantRepository
 def repository(tmp_path):
     store = TraceStore(tmp_path / "password-reset.db")
     repo = SQLiteTenantRepository(store)
-    user = repo.create_user("reset@example.com", password_hash=__import__(
-        "agenttrace.tenant_auth", fromlist=["hash_password"]
-    ).hash_password("old password long enough"))
+    user = repo.create_user("reset@example.com", password_hash=hash_password("old password long enough"))
     with repo._connection() as connection:
         connection.execute(
             "UPDATE users SET status = 'active' WHERE id = ?", (user["id"],)
@@ -32,8 +30,7 @@ def test_reset_changes_password_and_revokes_existing_sessions(repository):
     assert _consume_reset_token(repository, token, "new password long enough", now + timedelta(minutes=1))
     with pytest.raises(AuthenticationError):
         service.authenticate("reset@example.com", "old password long enough", now=now + timedelta(minutes=2))
-    with pytest.raises(AuthenticationError):
-        service.resolve_session(session, now=now + timedelta(minutes=2)) if not service.resolve_session(session, now=now + timedelta(minutes=2)) else (_ for _ in ()).throw(AssertionError("session remained active"))
+    assert service.resolve_session(session, now=now + timedelta(minutes=2)) is None
     service.authenticate("reset@example.com", "new password long enough", now=now + timedelta(minutes=2))
 
 
