@@ -47,6 +47,56 @@ function authUrl(path: string): URL {
   return new URL(path, config.apiBase.endsWith("/") ? config.apiBase : `${config.apiBase}/`);
 }
 
+export type AuthActionResult = {
+  status: number;
+  retryAfter: string | null;
+};
+
+async function postAuthAction(
+  path: string,
+  body: Record<string, string>,
+): Promise<AuthActionResult> {
+  try {
+    const response = await fetch(authUrl(path), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      cache: "no-store",
+      redirect: "error",
+      signal: AbortSignal.timeout(10000),
+    });
+    return {
+      status: response.status,
+      retryAfter: response.headers.get("Retry-After"),
+    };
+  } catch {
+    return { status: 502, retryAfter: null };
+  }
+}
+
+export async function requestEmailVerification(email: string): Promise<AuthActionResult> {
+  if (typeof email !== "string" || email.trim().length < 3 || email.length > 320) {
+    return { status: 400, retryAfter: null };
+  }
+  return postAuthAction("/api/v1/auth/signup", { email: email.trim() });
+}
+
+export async function verifyEmailAddress(
+  token: string,
+  password: string,
+): Promise<AuthActionResult> {
+  if (
+    typeof token !== "string" ||
+    !/^[A-Za-z0-9_-]{32,128}$/.test(token) ||
+    typeof password !== "string" ||
+    password.length < 12 ||
+    password.length > 1024
+  ) {
+    return { status: 400, retryAfter: null };
+  }
+  return postAuthAction("/api/v1/auth/verify-email", { token, password });
+}
+
 export async function authenticateUser(email: string, password: string): Promise<string | null> {
   if (typeof email !== "string" || typeof password !== "string" ||
       email.length < 3 || email.length > 320 || password.length < 1 || password.length > 1024) {
