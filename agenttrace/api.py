@@ -1,15 +1,15 @@
 import hashlib
 import hmac
 import json
+import logging
 import os
 import secrets
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Response, status
 from fastapi.middleware.cors import CORSMiddleware
-from datetime import datetime, timedelta, timezone
-
 from pydantic import BaseModel, Field
 
 from .diagnostic_report import diagnostic_report
@@ -25,8 +25,6 @@ from .tenant_key_listing import list_project_keys
 from .tenant_audit import TenantAuditRepository
 from .tenant_rate_limit import RateLimitExceeded, TenantRateLimiter
 
-import logging
-
 logger = logging.getLogger(__name__)
 
 
@@ -36,7 +34,10 @@ class LoginPayload(BaseModel):
 
 
 class SignupPayload(BaseModel):
-    email: str = Field(min_length=3, max_length=320)
+    email: str = Field(
+        min_length=6, max_length=320,
+        pattern=r"^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$",
+    )
 
 
 class VerifyEmailPayload(BaseModel):
@@ -190,6 +191,15 @@ def create_app(
     app.state.dashboard_origin = os.getenv(
         "AGENTTRACE_DASHBOARD_ORIGIN", "http://localhost:3000"
     )
+    if app.state.public_signup_enabled:
+        try:
+            SMTPEmailSender.verification_url(
+                "startup-validation-token", app.state.dashboard_origin
+            )
+        except ValueError as exc:
+            raise ValueError(
+                "Public signup requires a valid AGENTTRACE_DASHBOARD_ORIGIN"
+            ) from exc
     app.state.tenant_telemetry = TenantTelemetryRepository(app.state.store)
     app.state.project_keys = TenantProjectKeyService(app.state.tenant_repository)
     app.state.tenant_audit = TenantAuditRepository(app.state.tenant_repository)
@@ -322,11 +332,19 @@ def create_app(
                 },
             ) from exc
         token_hash = hashlib.sha256(payload.token.encode("ascii")).hexdigest()
+        now = datetime.now(timezone.utc)
+        if not app.state.tenant_repository.email_verification_token_is_valid(
+            token_hash, now
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Verification link is invalid, expired, or already used",
+            )
         try:
             user = app.state.tenant_repository.consume_email_verification(
                 token_hash,
                 hash_password(payload.password),
-                datetime.now(timezone.utc),
+                now,
             )
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
