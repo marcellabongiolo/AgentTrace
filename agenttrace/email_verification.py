@@ -7,14 +7,16 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import secrets
 import smtplib
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 from typing import Any
+from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, Field
 
 from .tenant_auth import hash_password
 from .tenant_rate_limit import RateLimitExceeded
@@ -24,7 +26,7 @@ TOKEN_TTL = timedelta(hours=24)
 
 
 class RegisterPayload(BaseModel):
-    email: EmailStr
+    email: str = Field(min_length=3, max_length=320)
     password: str = Field(min_length=12, max_length=1024)
 
 
@@ -73,7 +75,7 @@ def _create_pending_account(repository: Any, email: str, password: str, now: dat
         return None
     raw_token = secrets.token_urlsafe(32)
     token_hash = _digest(raw_token)
-    user_id = secrets.token_hex(16)
+    user_id = str(uuid4())
     p = repository.placeholder
     with repository._connection() as connection:
         user = connection.execute(
@@ -86,7 +88,7 @@ def _create_pending_account(repository: Any, email: str, password: str, now: dat
             f"""INSERT INTO email_verification_tokens
                 (id, user_id, token_hash, expires_at)
                 VALUES ({p}, {p}, {p}, {p})""",
-            (repository._db_id(secrets.token_hex(16)), user["id"], token_hash,
+            (repository._db_id(str(uuid4())), user["id"], token_hash,
              repository._db_timestamp(now + TOKEN_TTL)),
         )
     return raw_token
@@ -116,7 +118,9 @@ def _consume_verification(repository: Any, token: str, now: datetime) -> bool:
 @router.post("/register", status_code=status.HTTP_202_ACCEPTED)
 def register(payload: RegisterPayload, request: Request, response: Response) -> dict[str, str]:
     response.headers["Cache-Control"] = "no-store"
-    email = str(payload.email).strip().lower()
+    email = payload.email.strip().lower()
+    if not re.fullmatch(r"[^@\\s]+@[^@\\s]+\\.[^@\\s]+", email):
+        raise HTTPException(status_code=422, detail="A valid email address is required")
     try:
         request.app.state.tenant_rate_limiter.check(
             "auth-register-email", email, max_attempts=5, window_seconds=3600
