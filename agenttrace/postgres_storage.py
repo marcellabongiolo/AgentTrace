@@ -218,6 +218,10 @@ _MIGRATIONS: tuple[tuple[int, tuple[str, ...]], ...] = (
         "CREATE INDEX IF NOT EXISTS idx_password_reset_user_expiry "
         "ON password_reset_tokens(user_id, expires_at)",
     )),
+    (10, (
+        "ALTER TABLE email_verification_tokens ADD COLUMN IF NOT EXISTS "
+        "organization_name TEXT NOT NULL DEFAULT 'My Organization'",
+    )),
 )
 
 
