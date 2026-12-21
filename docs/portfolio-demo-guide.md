@@ -21,6 +21,15 @@ Follow the [local demo instructions](architecture-and-demo.md#five-minute-local-
 - The example's retrieval, ranking and failure are simulated; the instrumentation and dashboard are real.
 - The project is a local portfolio MVP, not a production-scale hosted service.
 
+## Expected observations
+
+- The sample runs appear under Document Research Agent after refresh.
+- A successful trace shows nested retrieval, ranking and summary spans.
+- The intentionally failed run exposes an error for inspection.
+- The analysis view presents diagnostic evidence from recent traces.
+
+If the list is empty, confirm the demo was exported rather than run offline, then refresh the dashboard. See the [local demo instructions](architecture-and-demo.md#five-minute-local-demo) for setup.
+
 ## Further reading
 
 - [Architecture and reproducible demo](architecture-and-demo.md)
