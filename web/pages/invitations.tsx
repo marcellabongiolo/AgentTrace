@@ -67,17 +67,17 @@ export default function InvitationsPage({ session }: Props) {
   return <main style={{ minHeight: "100vh", background: "#070b14", color: "#f8fafc", fontFamily: "system-ui", padding: 28 }}>
     <div style={{ maxWidth: 760, margin: "0 auto" }}>
       <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-        <div><h1>Organization invitations</h1><p>Signed in as {session.user.email}</p></div>
+        <div><h1 style={{ marginBottom: 4 }}>Organization invitations</h1><p style={{ color: "#94a3b8", marginTop: 0 }}>Signed in as {session.user.email}</p></div>
         <a href="/account" style={{ color: "#93c5fd" }}>Account</a>
       </header>
-      <label>Organization<select aria-label="Organization" value={organizationId} onChange={e => { setOrganizationId(e.target.value); setInvitation(null); }} style={style}>
+      <label style={{ display: "block", marginTop: 20 }}>Organization<select aria-label="Organization" value={organizationId} onChange={e => { setOrganizationId(e.target.value); setInvitation(null); }} style={style}>
         {session.organizations.map(org => <option key={org.id} value={org.id}>{org.name} · {org.role}</option>)}
       </select></label>
-      {error && <p role="alert" style={{ color: "#fca5a5" }}>{error}</p>}
-      {notice && <p role="status">{notice}</p>}
-      {!canManage ? <p role="status">Only organization owners and admins can create or revoke invitations.</p> :
+      {error && <p role="alert" style={{ color: "#fca5a5", border: "1px solid #7f1d1d", borderRadius: 8, padding: 12 }}>{error}</p>}
+      {notice && <p role="status" style={{ color: "#86efac", border: "1px solid #166534", borderRadius: 8, padding: 12 }}>{notice}</p>}
+      {!canManage ? <section role="status" style={{ border: "1px solid #273244", borderRadius: 12, padding: 20, marginTop: 20 }}><h2>Invitations unavailable</h2><p>Only organization owners and admins can create or revoke invitations.</p></section> :
         <section style={{ border: "1px solid #273244", borderRadius: 12, padding: 20, marginTop: 20 }}>
-          <h2>Invite an existing TracePilot user</h2>
+          <h2 style={{ marginTop: 0 }}>Invite an existing user</h2>
           <p style={{ color: "#94a3b8" }}>The recipient must already have an active account and sign in with the invited email address. Invitations are not emailed automatically.</p>
           <form onSubmit={create}>
             <label>Email address<input type="email" required maxLength={320} value={email} onChange={e => setEmail(e.target.value)} style={style} /></label>
@@ -87,11 +87,11 @@ export default function InvitationsPage({ session }: Props) {
             <label style={{ display: "block", marginTop: 12 }}>Expires after<select value={expires} onChange={e => setExpires(e.target.value)} style={style}>
               <option value="24">24 hours</option><option value="72">3 days</option><option value="168">7 days</option><option value="336">14 days</option><option value="720">30 days</option>
             </select></label>
-            <button disabled={busy || !organizationId} style={{ ...style, width: "auto", cursor: "pointer" }}>{busy ? "Creating…" : "Create invitation"}</button>
+            <button disabled={busy || !organizationId} style={{ ...style, width: "auto", cursor: busy || !organizationId ? "not-allowed" : "pointer", background: "#1d4ed8", marginTop: 16 }}>{busy ? "Creating…" : "Create invitation"}</button>
           </form>
         </section>}
       {invitation && <section aria-label="Created invitation" style={{ border: "1px solid #b45309", borderRadius: 12, padding: 20, marginTop: 20 }}>
-        <h2>Invitation link — share once</h2>
+        <h2 style={{ marginTop: 0 }}>Invitation link — share once</h2>
         <p>{invitation.email} · {invitation.role} · expires {new Date(invitation.expires_at).toLocaleString()}</p>
         <p style={{ color: "#fbbf24" }}>The link contains a one-time secret in the URL fragment. Share it privately. The raw token is not stored by this page after it is closed.</p>
         <button onClick={() => void copy()} style={style}>Copy invitation link</button>
