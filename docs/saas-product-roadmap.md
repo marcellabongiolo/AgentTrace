@@ -14,6 +14,8 @@ AgentTrace should become a hosted observability service for teams building Pytho
 
 The product records explicit application-provided telemetry. It should not collect hidden chain-of-thought. Prompt and completion capture are not part of the initial product promise.
 
+Use the [customer discovery playbook](saas-customer-discovery.md) to run the first interviews and capture evidence before deciding on prices or feature scope.
+
 ## What the current repository provides
 
 The following capabilities are represented in the current codebase and README:
