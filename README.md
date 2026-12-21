@@ -322,6 +322,8 @@ The most useful files to inspect are [`agenttrace/sdk.py`](agenttrace/sdk.py) fo
 
 **Project scope:** This is a portfolio MVP. It is not a hosted SaaS, does not claim production-grade multi-tenant security, and does not collect hidden model reasoning. No live hosted demo or screenshots are included here; run the local reproducible demo above to inspect the actual UI.
 
+The [portfolio MVP release notes](docs/portfolio-release-notes.md) summarize the included features, review path and scope.
+
 For a guided review, follow the [portfolio demo walkthrough](docs/portfolio-demo-guide.md) and use the [discussion questions](docs/portfolio-review-questions.md) to explore the engineering trade-offs.
 
 ## Portfolio review checklist
