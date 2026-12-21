@@ -20,5 +20,8 @@ describe("public product page", () => {
     expect(screen.getByRole("heading", { name: /From Python code to useful insight/i })).toBeTruthy();
     const sourceLinks = screen.getAllByRole("link", { name: /AgentTrace|Explore the project|View source on GitHub/i });
     expect(sourceLinks.some((link) => link.getAttribute("href") === "https://github.com/marcellabongiolo/AgentTrace")).toBe(true);
+    expect(screen.getByRole("link", { name: /Run the local demo/i }).getAttribute("href")).toBe(
+      "https://github.com/marcellabongiolo/AgentTrace/blob/main/docs/portfolio-demo-guide.md",
+    );
   });
 });
