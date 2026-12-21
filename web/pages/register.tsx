@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import type { FormEvent } from "react";
 
 export default function RegisterPage() {
+  const [organizationName, setOrganizationName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
@@ -17,7 +18,7 @@ export default function RegisterPage() {
       const response = await fetch("/api/register", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ email, password, organization_name: organizationName }),
       });
       if (!response.ok) {
         const body = await response.json().catch(() => ({}));
@@ -38,6 +39,8 @@ export default function RegisterPage() {
         <h1>Create your AgentTrace account</h1>
         <p style={{ color: "#94a3b8" }}>Verify your email address before signing in.</p>
         <form onSubmit={(event) => void submit(event)}>
+          <label htmlFor="organization-name">Organization name</label>
+          <input id="organization-name" type="text" minLength={2} maxLength={120} required autoComplete="organization" value={organizationName} onChange={(event) => setOrganizationName(event.target.value)} style={{ display: "block", width: "100%", boxSizing: "border-box", padding: 12, margin: "8px 0 16px", borderRadius: 6 }} />
           <label htmlFor="register-email">Email</label>
           <input id="register-email" type="email" maxLength={320} required autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} style={{ display: "block", width: "100%", boxSizing: "border-box", padding: 12, margin: "8px 0 16px", borderRadius: 6 }} />
           <label htmlFor="register-password">Password (at least 12 characters)</label>

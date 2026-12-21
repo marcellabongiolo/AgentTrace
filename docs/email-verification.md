@@ -2,11 +2,11 @@
 
 ## Flow
 
-1. A visitor submits an email address and a password of at least 12 characters to `POST /api/v1/auth/register`.
-2. AgentTrace creates a `pending_verification` user and a random, URL-safe, 256-bit verification token.
+1. A visitor submits an organization name, email address and a password of at least 12 characters to `POST /api/v1/auth/register`.
+2. AgentTrace creates a `pending_verification` user and a random, URL-safe, 256-bit verification token, retaining the organization name until verification.
 3. Only the SHA-256 digest of the token is stored. The raw token is sent by email and is never returned by the API.
 4. The link expires after 24 hours and can be consumed once through `POST /api/v1/auth/verify-email`.
-5. Successful verification sets the user's status to `active` and records `email_verified_at`. Existing login logic rejects pending users.
+5. Successful verification atomically activates the user, creates their organization and grants them the active `owner` membership. The organization slug includes a random suffix to avoid collisions. Existing login logic rejects pending users.
 
 Duplicate addresses receive the same generic registration response as new addresses to reduce account enumeration. Registration attempts are rate-limited by normalized email through the database-backed tenant limiter.
 
@@ -26,7 +26,7 @@ Keep SMTP credentials in the deployment secret manager. The API returns a generi
 
 ## Database
 
-SQLite migration 7 and PostgreSQL migration 8 create `email_verification_tokens`, with a unique token digest, user foreign key, expiry and single-use timestamp. Existing users and sessions are not modified by the migration.
+SQLite migration 7 and PostgreSQL migration 8 create `email_verification_tokens`, with a unique token digest, user foreign key, expiry and single-use timestamp. SQLite migration 9 and PostgreSQL migration 10 add the organization name retained for onboarding. Existing users and sessions are not modified by the migrations.
 
 ## Routes
 
