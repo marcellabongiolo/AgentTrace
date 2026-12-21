@@ -214,7 +214,7 @@ export default function DashboardPage() {
           <div
             style={{
               display: "grid",
-              gridTemplateColumns: "minmax(260px, 0.8fr) minmax(0, 2fr)",
+              gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 360px), 1fr))",
               gap: 20,
               alignItems: "start",
             }}
