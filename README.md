@@ -336,6 +336,10 @@ For a guided review, follow the [portfolio demo walkthrough](docs/portfolio-demo
 - [ ] Optional: add verified screenshots from a running local dashboard
 - [ ] Optional: deploy behind authentication for a public live demo
 
+## SaaS product direction
+
+AgentTrace is currently a local/self-hosted MVP. The proposed path toward a hosted product, including customer validation, pilot milestones, packaging hypotheses and launch gates, is documented in the [SaaS product roadmap](docs/saas-product-roadmap.md). This is a plan, not a statement that a hosted service or paid plans are available.
+
 ## Roadmap
 
 Possible next steps include OpenTelemetry adapters, retention controls, invitations, broader audit coverage, quotas, billing and optional framework integrations.
