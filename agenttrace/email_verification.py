@@ -147,6 +147,12 @@ def _consume_verification(repository: Any, token: str, now: datetime) -> bool:
                 VALUES ({p}, {p}, 'owner', 'active')""",
             (repository._db_id(organization_id), row["user_id"]),
         )
+        connection.execute(
+            f"""INSERT INTO projects (id, organization_id, name, slug, environment)
+                VALUES ({p}, {p}, {p}, {p}, {p})""",
+            (repository._db_id(str(uuid4())), repository._db_id(organization_id),
+             "My First Project", "default", "production"),
+        )
         return True
 
 
