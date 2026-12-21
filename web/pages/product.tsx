@@ -81,6 +81,12 @@ export default function ProductPage() {
                 <a href="#how-it-works" style={styles.secondaryButton}>
                   See how it works
                 </a>
+                <a
+                  href="https://github.com/marcellabongiolo/AgentTrace/blob/main/docs/portfolio-demo-guide.md"
+                  style={styles.secondaryButton}
+                >
+                  Run the local demo
+                </a>
               </div>
               <p style={styles.note}>
                 Built for explicit application telemetry. No hidden model reasoning is collected.
