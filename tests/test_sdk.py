@@ -418,3 +418,72 @@ def test_async_generator_with_single_item_signals_completion():
     assert asyncio.run(collect()) == ["done"]
     assert tracer.last_trace is not None
     assert tracer.last_trace.status == "ok"
+
+
+
+def test_sync_generator_preserves_send_values_and_isolates_context():
+    tracer = AgentTrace(auto_export=False)
+
+    @tracer.trace_agent("sync-handshake")
+    def generate():
+        with tracer.span("handshake"):
+            received = yield "ready"
+        yield received
+
+    iterator = generate()
+    assert next(iterator) == "ready"
+    outside = tracer.span("consumer-operation")
+    assert outside.trace_id is None
+    assert iterator.send("payload") == "payload"
+    with pytest.raises(StopIteration):
+        next(iterator)
+
+    assert tracer.last_trace is not None
+    assert tracer.last_trace.status == "ok"
+    assert tracer.last_trace.spans[0].name == "handshake"
+
+
+def test_async_generator_preserves_asend_values_and_isolates_context():
+    tracer = AgentTrace(auto_export=False)
+
+    @tracer.trace_agent("async-handshake")
+    async def generate():
+        with tracer.span("handshake"):
+            received = yield "ready"
+        yield received
+
+    async def consume():
+        iterator = generate()
+        assert await anext(iterator) == "ready"
+        outside = tracer.span("consumer-operation")
+        assert outside.trace_id is None
+        assert await iterator.asend("payload") == "payload"
+        with pytest.raises(StopAsyncIteration):
+            await anext(iterator)
+
+    asyncio.run(consume())
+    assert tracer.last_trace is not None
+    assert tracer.last_trace.status == "ok"
+    assert tracer.last_trace.spans[0].name == "handshake"
+
+
+def test_async_generator_forwards_athrow_to_source():
+    tracer = AgentTrace(auto_export=False)
+
+    @tracer.trace_agent("async-throw")
+    async def generate():
+        try:
+            yield "first"
+        except ValueError:
+            yield "handled"
+
+    async def consume():
+        iterator = generate()
+        assert await anext(iterator) == "first"
+        assert await iterator.athrow(ValueError, "injected") == "handled"
+        with pytest.raises(StopAsyncIteration):
+            await anext(iterator)
+
+    asyncio.run(consume())
+    assert tracer.last_trace is not None
+    assert tracer.last_trace.status == "ok"
