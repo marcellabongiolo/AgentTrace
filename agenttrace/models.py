@@ -42,7 +42,7 @@ class Span:
     _on_end: Callable[["Span"], None] | None = field(default=None, repr=False)
     _closed: bool = field(default=False, init=False, repr=False)
     _entered: bool = field(default=False, init=False, repr=False)
-    _start_monotonic: float = field(default_factory=time.monotonic, init=False, repr=False)
+    _start_monotonic: float = field(default_factory=lambda: time.monotonic(), init=False, repr=False)
     _end_monotonic: float | None = field(default=None, init=False, repr=False)
 
     @property
@@ -145,7 +145,7 @@ class Trace:
     error: str | None = None
     spans: list[Span] = field(default_factory=list)
     metadata: dict[str, Any] = field(default_factory=dict)
-    _start_monotonic: float = field(default_factory=time.monotonic, init=False, repr=False)
+    _start_monotonic: float = field(default_factory=lambda: time.monotonic(), init=False, repr=False)
     _end_monotonic: float | None = field(default=None, init=False, repr=False)
 
     @property
