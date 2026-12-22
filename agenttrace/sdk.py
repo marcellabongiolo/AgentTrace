@@ -131,11 +131,11 @@ class AgentTrace:
 
                 @wraps(func)
                 async def async_generator_wrapper(*args: Any, **kwargs: Any):
-                    trace, trace_token, span_stack_token = self._begin_trace(name)
+                    trace = Trace(name=name)
                     if task_id is not None:
                         trace.metadata["task_id"] = task_id
                     generator = func(*args, **kwargs)
-                    current_stack = self._span_stack.get()
+                    current_stack: tuple[Span, ...] = ()
                     sent_value: Any = None
                     pending_throw: tuple[type[BaseException], BaseException, Any] | None = None
                     finished = False
