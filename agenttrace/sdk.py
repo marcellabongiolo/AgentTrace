@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import inspect
 import os
-from contextvars import ContextVar
+from contextvars import ContextVar, copy_context
 from functools import wraps
 from typing import Any, Callable, TypeVar, cast
 
@@ -155,6 +155,10 @@ class AgentTrace:
                                 self._finish_trace(trace, trace_token, stack_token)
                                 return
                             except BaseException as exc:
+                                try:
+                                    await generator.aclose()
+                                except BaseException:
+                                    pass
                                 finished = True
                                 self._finish_trace(trace, trace_token, stack_token, exc)
                                 raise
