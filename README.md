@@ -28,7 +28,7 @@ The project records **application-provided events, tool calls, metrics and error
 
 ## What is implemented
 
-- Python SDK with `@trace_agent`, nested spans and sync/async support.
+- Python SDK with `@trace_agent`, nested spans, sync/async functions and sync/async generators ([generator tracing guide](docs/generator-tracing.md)).
 - Structured span events, metrics, durations and error capture.
 - HTTP telemetry export that does not crash the instrumented application when the backend is unavailable.
 - FastAPI ingestion and query API.
