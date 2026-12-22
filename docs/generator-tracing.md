@@ -24,7 +24,7 @@ def search_documents(query: str):
                 result_index=index,
             )
             span.set_metric("result_index", index)
-            yield title
+        yield title
 
 for document in search_documents("tracing"):
     print(document)
@@ -34,7 +34,7 @@ assert trace is not None
 print(trace.to_dict())
 ~~~
 
-Each yielded item can be instrumented with a span. The generator's trace context is kept separate from the consumer's context while the generator is suspended at yield.
+Each item is prepared inside a span, then yielded after that span closes. This measures preparation time without including time spent waiting for the consumer. The generator's trace context is kept separate from the consumer's context while the generator is suspended at yield.
 
 ## Asynchronous generator
 
@@ -51,7 +51,7 @@ async def stream_events():
         await asyncio.sleep(0)
         with tracer.span("emit-event") as span:
             span.log_event("agent_event", event_name)
-            yield event_name
+        yield event_name
 
 async def main():
     async for event_name in stream_events():
