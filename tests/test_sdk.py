@@ -208,3 +208,47 @@ def test_active_span_context_cannot_be_entered_twice():
     run()
     assert tracer.last_trace is not None
     assert [span.name for span in tracer.last_trace.spans] == ["parent"]
+
+
+
+def test_span_duration_uses_monotonic_clock_when_wall_clock_moves_backward(monkeypatch):
+    import agenttrace.models as models
+
+    wall_clock = {"value": 1_000.0}
+    monotonic_clock = {"value": 10.0}
+    monkeypatch.setattr(models.time, "time", lambda: wall_clock["value"])
+    monkeypatch.setattr(models.time, "monotonic", lambda: monotonic_clock["value"])
+
+    span = models.Span(name="work")
+    wall_clock["value"] = 900.0
+    monotonic_clock["value"] = 12.5
+    span.end()
+
+    assert span.start_time == 1_000.0
+    assert span.end_time == 900.0
+    assert span.duration == 2.5
+
+
+def test_trace_duration_uses_monotonic_clock_when_wall_clock_moves_backward(monkeypatch):
+    import agenttrace.models as models
+
+    wall_clock = {"value": 1_000.0}
+    monotonic_clock = {"value": 20.0}
+    monkeypatch.setattr(models.time, "time", lambda: wall_clock["value"])
+    monkeypatch.setattr(models.time, "monotonic", lambda: monotonic_clock["value"])
+
+    trace = models.Trace(name="agent")
+    wall_clock["value"] = 800.0
+    monotonic_clock["value"] = 23.25
+    trace.end()
+
+    assert trace.start_time == 1_000.0
+    assert trace.end_time == 800.0
+    assert trace.duration == 3.25
+
+
+def test_duration_is_none_until_span_or_trace_ends():
+    from agenttrace.models import Span, Trace
+
+    assert Span(name="active").duration is None
+    assert Trace(name="active").duration is None
