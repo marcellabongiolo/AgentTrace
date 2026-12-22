@@ -186,3 +186,48 @@ def test_async_stream_close_marks_span_error_and_closes_provider_stream():
     llm_span = next(span for span in trace.spans if span.name == "anthropic.llm")
     assert llm_span.status == "error"
     assert llm_span.error == "LLM stream closed before exhaustion"
+
+
+
+def test_sync_stream_can_be_closed_before_first_chunk():
+    tracer = AgentTrace(auto_export=False)
+    stream = SyncStream([{"choices": [{"delta": {"content": "unused"}}], "usage": None}])
+    wrapped = wrap_llm_call(tracer, lambda **kwargs: stream, provider="openai")
+
+    @tracer.trace_agent("sync-stream-close-before-first")
+    def run():
+        iterator = wrapped(stream=True)
+        iterator.close()
+
+    run()
+
+    assert stream.closed is True
+    trace = tracer.last_trace
+    assert trace is not None
+    llm_span = next(span for span in trace.spans if span.name == "openai.llm")
+    assert llm_span.status == "error"
+    assert llm_span.error == "LLM stream closed before exhaustion"
+
+
+def test_async_stream_can_be_closed_before_first_chunk():
+    tracer = AgentTrace(auto_export=False)
+    stream = AsyncStream([{"type": "content_block_delta", "delta": {"text": "unused"}}])
+
+    async def provider_call(**kwargs):
+        return stream
+
+    wrapped = wrap_llm_call(tracer, provider_call, provider="anthropic")
+
+    @tracer.trace_agent("async-stream-close-before-first")
+    async def run():
+        iterator = await wrapped(stream=True)
+        await iterator.aclose()
+
+    asyncio.run(run())
+
+    assert stream.closed is True
+    trace = tracer.last_trace
+    assert trace is not None
+    llm_span = next(span for span in trace.spans if span.name == "anthropic.llm")
+    assert llm_span.status == "error"
+    assert llm_span.error == "LLM stream closed before exhaustion"
