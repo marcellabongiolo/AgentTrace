@@ -44,16 +44,17 @@ class AgentTrace:
             default=(),
         )
 
-    def _begin_trace(self, name: str) -> tuple[Trace, Any]:
+    def _begin_trace(self, name: str) -> tuple[Trace, Any, Any]:
         trace = Trace(name=name)
-        token = self._current_trace.set(trace)
-        self._span_stack.set(())
-        return trace, token
+        trace_token = self._current_trace.set(trace)
+        span_stack_token = self._span_stack.set(())
+        return trace, trace_token, span_stack_token
 
     def _finish_trace(
         self,
         trace: Trace,
-        token: Any,
+        trace_token: Any,
+        span_stack_token: Any,
         error: BaseException | None = None,
     ) -> None:
         if error is not None:
@@ -62,8 +63,10 @@ class AgentTrace:
             trace.end()
 
         self.last_trace = trace
-        self._current_trace.reset(token)
-        self._span_stack.set(())
+        # Restore both context variables so nested traced functions do not
+        # erase the calling trace or its active parent-span stack.
+        self._span_stack.reset(span_stack_token)
+        self._current_trace.reset(trace_token)
 
         if self.auto_export:
             self.send_trace(trace.to_dict())
@@ -128,7 +131,7 @@ class AgentTrace:
 
                 @wraps(func)
                 async def async_wrapper(*args: Any, **kwargs: Any) -> Any:
-                    trace, token = self._begin_trace(name)
+                    trace, trace_token, span_stack_token = self._begin_trace(name)
                     if task_id is not None:
                         trace.metadata["task_id"] = task_id
                     error: BaseException | None = None
@@ -138,13 +141,13 @@ class AgentTrace:
                         error = exc
                         raise
                     finally:
-                        self._finish_trace(trace, token, error)
+                        self._finish_trace(trace, trace_token, span_stack_token, error)
 
                 return cast(F, async_wrapper)
 
             @wraps(func)
             def sync_wrapper(*args: Any, **kwargs: Any) -> Any:
-                trace, token = self._begin_trace(name)
+                trace, trace_token, span_stack_token = self._begin_trace(name)
                 if task_id is not None:
                     trace.metadata["task_id"] = task_id
                 error: BaseException | None = None
@@ -154,7 +157,7 @@ class AgentTrace:
                     error = exc
                     raise
                 finally:
-                    self._finish_trace(trace, token, error)
+                    self._finish_trace(trace, trace_token, span_stack_token, error)
 
             return cast(F, sync_wrapper)
 

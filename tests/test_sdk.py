@@ -96,3 +96,73 @@ def test_export_failure_does_not_crash(monkeypatch):
     tracer = AgentTrace(session=BrokenSession())
 
     assert tracer.send_trace({"trace_id": "trace-1"}) is False
+
+
+
+def test_nested_sync_agent_restores_outer_span_context():
+    tracer = AgentTrace(auto_export=False)
+    observed = {}
+
+    @tracer.trace_agent("inner-agent")
+    def inner_agent():
+        with tracer.span("inner-step") as span:
+            observed["inner_trace_id"] = span.trace_id
+
+    @tracer.trace_agent("outer-agent")
+    def outer_agent():
+        with tracer.span("workflow") as workflow:
+            inner_agent()
+            observed["inner_trace"] = tracer.last_trace
+            with tracer.span("after-inner") as after:
+                observed["after_parent_id"] = after.parent_id
+            observed["workflow_span_id"] = workflow.span_id
+
+    outer_agent()
+
+    outer_trace = tracer.last_trace
+    inner_trace = observed["inner_trace"]
+    assert outer_trace is not None
+    assert inner_trace is not None
+    assert outer_trace.name == "outer-agent"
+    assert inner_trace.name == "inner-agent"
+    assert observed["inner_trace_id"] == inner_trace.trace_id
+    assert inner_trace.trace_id != outer_trace.trace_id
+    assert observed["after_parent_id"] == observed["workflow_span_id"]
+    outer_spans = {span.name: span for span in outer_trace.spans}
+    assert set(outer_spans) == {"workflow", "after-inner"}
+    assert outer_spans["after-inner"].parent_id == outer_spans["workflow"].span_id
+
+
+def test_nested_async_agent_restores_outer_span_context():
+    tracer = AgentTrace(auto_export=False)
+    observed = {}
+
+    @tracer.trace_agent("inner-async-agent")
+    async def inner_agent():
+        with tracer.span("inner-async-step") as span:
+            observed["inner_trace_id"] = span.trace_id
+            await asyncio.sleep(0)
+
+    @tracer.trace_agent("outer-async-agent")
+    async def outer_agent():
+        with tracer.span("async-workflow") as workflow:
+            await inner_agent()
+            observed["inner_trace"] = tracer.last_trace
+            with tracer.span("after-inner-async") as after:
+                observed["after_parent_id"] = after.parent_id
+            observed["workflow_span_id"] = workflow.span_id
+
+    asyncio.run(outer_agent())
+
+    outer_trace = tracer.last_trace
+    inner_trace = observed["inner_trace"]
+    assert outer_trace is not None
+    assert inner_trace is not None
+    assert outer_trace.name == "outer-async-agent"
+    assert inner_trace.name == "inner-async-agent"
+    assert observed["inner_trace_id"] == inner_trace.trace_id
+    assert inner_trace.trace_id != outer_trace.trace_id
+    assert observed["after_parent_id"] == observed["workflow_span_id"]
+    outer_spans = {span.name: span for span in outer_trace.spans}
+    assert set(outer_spans) == {"async-workflow", "after-inner-async"}
+    assert outer_spans["after-inner-async"].parent_id == outer_spans["async-workflow"].span_id
