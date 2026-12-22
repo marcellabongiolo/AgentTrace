@@ -80,3 +80,43 @@ def test_invalid_provider_or_pricing_is_rejected():
         wrap_llm_call(
             tracer, lambda: None, provider="openai", pricing={"input": 1}
         )
+    with pytest.raises(ValueError):
+        wrap_llm_call(
+            tracer,
+            lambda: None,
+            provider="openai",
+            pricing={"input": -1, "output": 1},
+        )
+
+
+@pytest.mark.parametrize("rate", [float("nan"), float("inf"), float("-inf")])
+def test_non_finite_pricing_is_rejected(rate):
+    tracer = AgentTrace(auto_export=False)
+    with pytest.raises(ValueError, match="finite, non-negative"):
+        wrap_llm_call(
+            tracer,
+            lambda: None,
+            provider="openai",
+            pricing={"input": rate, "output": 1},
+        )
+
+
+def test_pricing_is_copied_when_wrapper_is_created():
+    tracer = AgentTrace(auto_export=False)
+    pricing = {"input": 2.0, "output": 8.0}
+    wrapped = wrap_llm_call(
+        tracer,
+        lambda: {"model": "gpt-test", "usage": {"prompt_tokens": 1, "completion_tokens": 1}},
+        provider="openai",
+        pricing=pricing,
+    )
+    pricing["input"] = float("nan")
+
+    @tracer.trace_agent("agent")
+    def run():
+        wrapped()
+
+    run()
+    assert tracer.last_trace.spans[0].metrics["llm.estimated_cost_usd"] == pytest.approx(
+        0.00001
+    )

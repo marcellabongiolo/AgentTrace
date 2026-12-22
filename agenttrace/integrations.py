@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import inspect
+import math
 from functools import wraps
 from typing import Any, Callable, Mapping, TypeVar, cast
 
@@ -83,11 +84,26 @@ def wrap_llm_call(
     provider_name = provider.strip().lower()
     if provider_name not in {"openai", "anthropic"}:
         raise ValueError("provider must be 'openai' or 'anthropic'")
+    normalized_pricing: dict[str, float] | None = None
     if pricing is not None:
+        normalized_pricing = {}
         for key in ("input", "output"):
             value = pricing.get(key)
-            if not isinstance(value, (int, float)) or isinstance(value, bool) or value < 0:
-                raise ValueError("pricing must contain non-negative input and output rates")
+            if not isinstance(value, (int, float)) or isinstance(value, bool):
+                raise ValueError(
+                    "pricing must contain finite, non-negative input and output rates"
+                )
+            try:
+                rate = float(value)
+            except (OverflowError, TypeError, ValueError) as exc:
+                raise ValueError(
+                    "pricing must contain finite, non-negative input and output rates"
+                ) from exc
+            if not math.isfinite(rate) or rate < 0:
+                raise ValueError(
+                    "pricing must contain finite, non-negative input and output rates"
+                )
+            normalized_pricing[key] = rate
 
     span_name = f"{provider_name}.{model or 'llm'}"
 
@@ -96,7 +112,7 @@ def wrap_llm_call(
         async def async_wrapped(*args: Any, **kwargs: Any) -> Any:
             with tracer.span(span_name) as span:
                 response = await call(*args, **kwargs)
-                _record_usage(span, response, provider_name, model, pricing)
+                _record_usage(span, response, provider_name, model, normalized_pricing)
                 return response
         return cast(F, async_wrapped)
 
@@ -104,7 +120,7 @@ def wrap_llm_call(
     def wrapped(*args: Any, **kwargs: Any) -> Any:
         with tracer.span(span_name) as span:
             response = call(*args, **kwargs)
-            _record_usage(span, response, provider_name, model, pricing)
+            _record_usage(span, response, provider_name, model, normalized_pricing)
             return response
 
     return cast(F, wrapped)
