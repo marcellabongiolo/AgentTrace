@@ -132,22 +132,53 @@ class AgentTrace:
 
                 @wraps(func)
                 async def async_generator_wrapper(*args: Any, **kwargs: Any):
-                    trace, trace_token, span_stack_token = self._begin_trace(name)
-                    if task_id is not None:
-                        trace.metadata["task_id"] = task_id
-                    error: BaseException | None = None
+                    # Run the source generator in its own task/context so a
+                    # suspended yield never leaks its active span into the caller.
+                    queue: asyncio.Queue[tuple[bool, Any]] = asyncio.Queue(maxsize=1)
+
+                    async def produce() -> None:
+                        trace, trace_token, span_stack_token = self._begin_trace(name)
+                        if task_id is not None:
+                            trace.metadata["task_id"] = task_id
+                        error: BaseException | None = None
+                        try:
+                            async with aclosing(func(*args, **kwargs)) as generator:
+                                async for item in generator:
+                                    await queue.put((True, item))
+                        except asyncio.CancelledError:
+                            error = RuntimeError("Async generator closed before exhaustion")
+                            raise
+                        except BaseException as exc:
+                            error = exc
+                            raise
+                        finally:
+                            self._finish_trace(trace, trace_token, span_stack_token, error)
+                            try:
+                                queue.put_nowait((False, error))
+                            except asyncio.QueueFull:
+                                # The consumer is closing while an item is buffered.
+                                pass
+
+                    context = copy_context()
+                    task = context.run(asyncio.create_task, produce())
                     try:
-                        async with aclosing(func(*args, **kwargs)) as generator:
-                            async for item in generator:
-                                yield item
-                    except GeneratorExit:
-                        error = RuntimeError("Async generator closed before exhaustion")
-                        raise
-                    except BaseException as exc:
-                        error = exc
-                        raise
+                        while True:
+                            has_item, payload = await queue.get()
+                            if has_item:
+                                yield payload
+                            else:
+                                if payload is not None:
+                                    raise payload
+                                return
                     finally:
-                        self._finish_trace(trace, trace_token, span_stack_token, error)
+                        if not task.done():
+                            task.cancel()
+                        try:
+                            await task
+                        except BaseException:
+                            # The source exception is delivered through the queue;
+                            # cancellation here is part of normal early closure.
+                            pass
 
                 return cast(F, async_generator_wrapper)
 
@@ -173,20 +204,39 @@ class AgentTrace:
 
                 @wraps(func)
                 def generator_wrapper(*args: Any, **kwargs: Any):
-                    trace, trace_token, span_stack_token = self._begin_trace(name)
-                    if task_id is not None:
-                        trace.metadata["task_id"] = task_id
-                    error: BaseException | None = None
+                    # Keep generator ContextVar changes out of the consumer's
+                    # context between next() calls, including while spans yield.
+                    context = copy_context()
+
+                    def traced_generator():
+                        trace, trace_token, span_stack_token = self._begin_trace(name)
+                        if task_id is not None:
+                            trace.metadata["task_id"] = task_id
+                        error: BaseException | None = None
+                        try:
+                            return (yield from func(*args, **kwargs))
+                        except GeneratorExit:
+                            error = RuntimeError("Generator closed before exhaustion")
+                            raise
+                        except BaseException as exc:
+                            error = exc
+                            raise
+                        finally:
+                            self._finish_trace(trace, trace_token, span_stack_token, error)
+
+                    generator = traced_generator()
+                    exhausted = False
                     try:
-                        return (yield from func(*args, **kwargs))
-                    except GeneratorExit:
-                        error = RuntimeError("Generator closed before exhaustion")
-                        raise
-                    except BaseException as exc:
-                        error = exc
-                        raise
+                        while True:
+                            try:
+                                item = context.run(next, generator)
+                            except StopIteration as stop:
+                                exhausted = True
+                                return stop.value
+                            yield item
                     finally:
-                        self._finish_trace(trace, trace_token, span_stack_token, error)
+                        if not exhausted:
+                            context.run(generator.close)
 
                 return cast(F, generator_wrapper)
 
