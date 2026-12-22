@@ -41,6 +41,7 @@ class Span:
     _on_enter: Callable[["Span"], None] | None = field(default=None, repr=False)
     _on_end: Callable[["Span"], None] | None = field(default=None, repr=False)
     _closed: bool = field(default=False, init=False, repr=False)
+    _entered: bool = field(default=False, init=False, repr=False)
 
     @property
     def duration(self) -> float | None:
@@ -107,6 +108,10 @@ class Span:
         }
 
     def __enter__(self) -> "Span":
+        if self._entered or self._closed or self.end_time is not None:
+            raise RuntimeError("A span context cannot be entered more than once")
+
+        self._entered = True
         if self._on_enter is not None:
             self._on_enter(self)
         return self

@@ -166,3 +166,45 @@ def test_nested_async_agent_restores_outer_span_context():
     outer_spans = {span.name: span for span in outer_trace.spans}
     assert set(outer_spans) == {"async-workflow", "after-inner-async"}
     assert outer_spans["after-inner-async"].parent_id == outer_spans["async-workflow"].span_id
+
+
+
+def test_closed_span_context_cannot_be_reentered():
+    tracer = AgentTrace(auto_export=False)
+
+    @tracer.trace_agent("agent")
+    def run():
+        with tracer.span("parent") as parent:
+            child = tracer.span("child")
+            with child:
+                pass
+
+            with pytest.raises(RuntimeError, match="cannot be entered more than once"):
+                with child:
+                    pass
+
+            with tracer.span("sibling") as sibling:
+                assert sibling.parent_id == parent.span_id
+
+    run()
+
+    assert tracer.last_trace is not None
+    spans = {span.name: span for span in tracer.last_trace.spans}
+    assert set(spans) == {"parent", "child", "sibling"}
+    assert spans["sibling"].parent_id == spans["parent"].span_id
+
+
+def test_active_span_context_cannot_be_entered_twice():
+    tracer = AgentTrace(auto_export=False)
+
+    @tracer.trace_agent("agent")
+    def run():
+        with tracer.span("parent") as parent:
+            with pytest.raises(RuntimeError, match="cannot be entered more than once"):
+                with parent:
+                    pass
+            assert parent.end_time is None
+
+    run()
+    assert tracer.last_trace is not None
+    assert [span.name for span in tracer.last_trace.spans] == ["parent"]
