@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import inspect
-from contextlib import aclosing
 import os
 from contextvars import ContextVar
 from functools import wraps
@@ -132,59 +131,57 @@ class AgentTrace:
 
                 @wraps(func)
                 async def async_generator_wrapper(*args: Any, **kwargs: Any):
-                    # Run the source generator in its own task/context so a
-                    # suspended yield never leaks its active span into the caller.
-                    queue: asyncio.Queue[tuple[bool, Any]] = asyncio.Queue(maxsize=1)
-
-                    async def produce() -> None:
-                        trace, trace_token, span_stack_token = self._begin_trace(name)
-                        if task_id is not None:
-                            trace.metadata["task_id"] = task_id
-                        error: BaseException | None = None
-                        cancelled = False
-                        try:
-                            async with aclosing(func(*args, **kwargs)) as generator:
-                                async for item in generator:
-                                    await queue.put((True, item))
-                        except asyncio.CancelledError:
-                            cancelled = True
-                            error = RuntimeError("Async generator closed before exhaustion")
-                            raise
-                        except BaseException as exc:
-                            error = exc
-                            raise
-                        finally:
-                            self._finish_trace(trace, trace_token, span_stack_token, error)
-                            if cancelled:
-                                try:
-                                    queue.put_nowait((False, error))
-                                except asyncio.QueueFull:
-                                    # The consumer is closing while an item is buffered.
-                                    pass
-                            else:
-                                # Preserve the final item before signaling completion.
-                                await queue.put((False, error))
-
-                    context = copy_context()
-                    task = context.run(asyncio.create_task, produce())
+                    trace, trace_token, span_stack_token = self._begin_trace(name)
+                    if task_id is not None:
+                        trace.metadata["task_id"] = task_id
+                    generator = func(*args, **kwargs)
+                    current_stack = self._span_stack.get()
+                    sent_value: Any = None
+                    pending_throw: tuple[type[BaseException], BaseException, Any] | None = None
+                    finished = False
                     try:
                         while True:
-                            has_item, payload = await queue.get()
-                            if has_item:
-                                yield payload
-                            else:
-                                if payload is not None:
-                                    raise payload
+                            trace_token = self._current_trace.set(trace)
+                            stack_token = self._span_stack.set(current_stack)
+                            try:
+                                if pending_throw is not None:
+                                    throw_args = pending_throw
+                                    pending_throw = None
+                                    item = await generator.athrow(*throw_args)
+                                else:
+                                    item = await generator.asend(sent_value)
+                            except StopAsyncIteration:
+                                finished = True
+                                self._finish_trace(trace, trace_token, stack_token)
                                 return
+                            except BaseException as exc:
+                                finished = True
+                                self._finish_trace(trace, trace_token, stack_token, exc)
+                                raise
+
+                            current_stack = self._span_stack.get()
+                            self._span_stack.reset(stack_token)
+                            self._current_trace.reset(trace_token)
+                            try:
+                                sent_value = yield item
+                            except GeneratorExit:
+                                raise
+                            except BaseException as exc:
+                                pending_throw = (type(exc), exc, exc.__traceback__)
+                                sent_value = None
                     finally:
-                        if not task.done():
-                            task.cancel()
-                        try:
-                            await task
-                        except BaseException:
-                            # The source exception is delivered through the queue;
-                            # cancellation here is part of normal early closure.
-                            pass
+                        if not finished:
+                            trace_token = self._current_trace.set(trace)
+                            stack_token = self._span_stack.set(current_stack)
+                            close_error: BaseException = RuntimeError(
+                                "Async generator closed before exhaustion"
+                            )
+                            try:
+                                await generator.aclose()
+                            except BaseException as exc:
+                                close_error = exc
+                            finally:
+                                self._finish_trace(trace, trace_token, stack_token, close_error)
 
                 return cast(F, async_generator_wrapper)
 
@@ -211,7 +208,7 @@ class AgentTrace:
                 @wraps(func)
                 def generator_wrapper(*args: Any, **kwargs: Any):
                     # Keep generator ContextVar changes out of the consumer's
-                    # context between next() calls, including while spans yield.
+                    # context between next()/send() calls.
                     context = copy_context()
 
                     def traced_generator():
@@ -233,13 +230,31 @@ class AgentTrace:
                     generator = traced_generator()
                     exhausted = False
                     try:
+                        try:
+                            item = context.run(next, generator)
+                        except StopIteration as stop:
+                            exhausted = True
+                            return stop.value
+
                         while True:
                             try:
-                                item = context.run(next, generator)
-                            except StopIteration as stop:
-                                exhausted = True
-                                return stop.value
-                            yield item
+                                sent_value = yield item
+                            except GeneratorExit:
+                                raise
+                            except BaseException as exc:
+                                try:
+                                    item = context.run(
+                                        generator.throw, type(exc), exc, exc.__traceback__
+                                    )
+                                except StopIteration as stop:
+                                    exhausted = True
+                                    return stop.value
+                            else:
+                                try:
+                                    item = context.run(generator.send, sent_value)
+                                except StopIteration as stop:
+                                    exhausted = True
+                                    return stop.value
                     finally:
                         if not exhausted:
                             context.run(generator.close)
