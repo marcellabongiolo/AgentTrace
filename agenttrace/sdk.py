@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import inspect
+from contextlib import aclosing
 import os
 from contextvars import ContextVar
 from functools import wraps
@@ -124,9 +125,32 @@ class AgentTrace:
         return True
 
     def trace_agent(self, name: str, *, task_id: str | None = None) -> Callable[[F], F]:
-        """Decorator that records one trace around a sync or async function."""
+        """Record one trace around a function, coroutine, or generator."""
 
         def decorator(func: F) -> F:
+            if inspect.isasyncgenfunction(func):
+
+                @wraps(func)
+                async def async_generator_wrapper(*args: Any, **kwargs: Any):
+                    trace, trace_token, span_stack_token = self._begin_trace(name)
+                    if task_id is not None:
+                        trace.metadata["task_id"] = task_id
+                    error: BaseException | None = None
+                    try:
+                        async with aclosing(func(*args, **kwargs)) as generator:
+                            async for item in generator:
+                                yield item
+                    except GeneratorExit:
+                        error = RuntimeError("Async generator closed before exhaustion")
+                        raise
+                    except BaseException as exc:
+                        error = exc
+                        raise
+                    finally:
+                        self._finish_trace(trace, trace_token, span_stack_token, error)
+
+                return cast(F, async_generator_wrapper)
+
             if inspect.iscoroutinefunction(func):
 
                 @wraps(func)
@@ -144,6 +168,27 @@ class AgentTrace:
                         self._finish_trace(trace, trace_token, span_stack_token, error)
 
                 return cast(F, async_wrapper)
+
+            if inspect.isgeneratorfunction(func):
+
+                @wraps(func)
+                def generator_wrapper(*args: Any, **kwargs: Any):
+                    trace, trace_token, span_stack_token = self._begin_trace(name)
+                    if task_id is not None:
+                        trace.metadata["task_id"] = task_id
+                    error: BaseException | None = None
+                    try:
+                        return (yield from func(*args, **kwargs))
+                    except GeneratorExit:
+                        error = RuntimeError("Generator closed before exhaustion")
+                        raise
+                    except BaseException as exc:
+                        error = exc
+                        raise
+                    finally:
+                        self._finish_trace(trace, trace_token, span_stack_token, error)
+
+                return cast(F, generator_wrapper)
 
             @wraps(func)
             def sync_wrapper(*args: Any, **kwargs: Any) -> Any:
