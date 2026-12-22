@@ -219,7 +219,7 @@ def test_span_duration_uses_monotonic_clock_when_wall_clock_moves_backward(monke
     monkeypatch.setattr(models.time, "time", lambda: wall_clock["value"])
     monkeypatch.setattr(models.time, "monotonic", lambda: monotonic_clock["value"])
 
-    span = models.Span(name="work")
+    span = models.Span(name="work", start_time=1_000.0)
     wall_clock["value"] = 900.0
     monotonic_clock["value"] = 12.5
     span.end()
@@ -237,7 +237,7 @@ def test_trace_duration_uses_monotonic_clock_when_wall_clock_moves_backward(monk
     monkeypatch.setattr(models.time, "time", lambda: wall_clock["value"])
     monkeypatch.setattr(models.time, "monotonic", lambda: monotonic_clock["value"])
 
-    trace = models.Trace(name="agent")
+    trace = models.Trace(name="agent", start_time=1_000.0)
     wall_clock["value"] = 800.0
     monotonic_clock["value"] = 23.25
     trace.end()
