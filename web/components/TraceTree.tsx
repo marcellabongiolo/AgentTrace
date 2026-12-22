@@ -24,7 +24,12 @@ export default function TraceTree({ spans }: TraceTreeProps) {
     return map;
   }, [spans]);
 
+  // Guard traversal so malformed parent relationships cannot hide spans or recurse forever.
+  const renderedSpanIds = new Set<string>();
   const renderSpan = (span: SpanData, depth: number): React.ReactNode => {
+    if (renderedSpanIds.has(span.span_id)) return null;
+    renderedSpanIds.add(span.span_id);
+
     const isOpen = expanded[span.span_id] ?? true;
     const children = childrenByParent.get(span.span_id) ?? [];
 
@@ -39,6 +44,8 @@ export default function TraceTree({ spans }: TraceTreeProps) {
           }}
         >
           <button
+            type="button"
+            aria-expanded={isOpen}
             onClick={() =>
               setExpanded((current) => ({
                 ...current,
@@ -122,5 +129,18 @@ export default function TraceTree({ spans }: TraceTreeProps) {
     return <p style={{ color: "#94a3b8" }}>This trace has no spans.</p>;
   }
 
-  return <div>{roots.map((span) => renderSpan(span, 0))}</div>;
+  const renderedRoots = roots.map((span) => renderSpan(span, 0));
+  const unlinkedSpans = spans.filter((span) => !renderedSpanIds.has(span.span_id));
+
+  return (
+    <div>
+      {renderedRoots}
+      {unlinkedSpans.length > 0 && (
+        <section aria-label="Unlinked spans">
+          <h3>Unlinked spans</h3>
+          {unlinkedSpans.map((span) => renderSpan(span, 0))}
+        </section>
+      )}
+    </div>
+  );
 }
