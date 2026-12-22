@@ -42,12 +42,19 @@ class Span:
     _on_end: Callable[["Span"], None] | None = field(default=None, repr=False)
     _closed: bool = field(default=False, init=False, repr=False)
     _entered: bool = field(default=False, init=False, repr=False)
+    _start_monotonic: float = field(default_factory=time.monotonic, init=False, repr=False)
+    _end_monotonic: float | None = field(default=None, init=False, repr=False)
 
     @property
     def duration(self) -> float | None:
-        if self.end_time is None:
+        if self._end_monotonic is not None:
+            elapsed = self._end_monotonic - self._start_monotonic
+        elif self.end_time is not None:
+            # Preserve compatibility for spans restored from explicit timestamps.
+            elapsed = self.end_time - self.start_time
+        else:
             return None
-        return round(self.end_time - self.start_time, 6)
+        return round(elapsed, 6)
 
     def log_event(
         self,
@@ -79,6 +86,7 @@ class Span:
             return
 
         self.end_time = time.time()
+        self._end_monotonic = time.monotonic()
         if status is not None:
             self.status = status
         elif self.status == "running":
@@ -137,18 +145,26 @@ class Trace:
     error: str | None = None
     spans: list[Span] = field(default_factory=list)
     metadata: dict[str, Any] = field(default_factory=dict)
+    _start_monotonic: float = field(default_factory=time.monotonic, init=False, repr=False)
+    _end_monotonic: float | None = field(default=None, init=False, repr=False)
 
     @property
     def duration(self) -> float | None:
-        if self.end_time is None:
+        if self._end_monotonic is not None:
+            elapsed = self._end_monotonic - self._start_monotonic
+        elif self.end_time is not None:
+            # Preserve compatibility for traces restored from explicit timestamps.
+            elapsed = self.end_time - self.start_time
+        else:
             return None
-        return round(self.end_time - self.start_time, 6)
+        return round(elapsed, 6)
 
     def end(self, status: str | None = None, error: str | None = None) -> None:
         if self.end_time is not None:
             return
 
         self.end_time = time.time()
+        self._end_monotonic = time.monotonic()
         if error is not None:
             self.error = error
             self.status = "error"
