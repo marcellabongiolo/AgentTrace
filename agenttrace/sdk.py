@@ -141,11 +141,13 @@ class AgentTrace:
                         if task_id is not None:
                             trace.metadata["task_id"] = task_id
                         error: BaseException | None = None
+                        cancelled = False
                         try:
                             async with aclosing(func(*args, **kwargs)) as generator:
                                 async for item in generator:
                                     await queue.put((True, item))
                         except asyncio.CancelledError:
+                            cancelled = True
                             error = RuntimeError("Async generator closed before exhaustion")
                             raise
                         except BaseException as exc:
@@ -153,11 +155,15 @@ class AgentTrace:
                             raise
                         finally:
                             self._finish_trace(trace, trace_token, span_stack_token, error)
-                            try:
-                                queue.put_nowait((False, error))
-                            except asyncio.QueueFull:
-                                # The consumer is closing while an item is buffered.
-                                pass
+                            if cancelled:
+                                try:
+                                    queue.put_nowait((False, error))
+                                except asyncio.QueueFull:
+                                    # The consumer is closing while an item is buffered.
+                                    pass
+                            else:
+                                # Preserve the final item before signaling completion.
+                                await queue.put((False, error))
 
                     context = copy_context()
                     task = context.run(asyncio.create_task, produce())
