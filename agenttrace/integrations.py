@@ -144,6 +144,183 @@ async def _close_async_stream(stream: Any) -> None:
             pass
 
 
+class _SyncStreamWrapper:
+    def __init__(
+        self,
+        context: Any,
+        span: Any,
+        response: Any,
+        iterator: Any,
+        provider: str,
+        model: str | None,
+        pricing: Mapping[str, float] | None,
+    ) -> None:
+        self.context = context
+        self.span = span
+        self.response = response
+        self.iterator = iterator
+        self.provider = provider
+        self.model = model
+        self.pricing = pricing
+        self.usage_state: dict[str, Any] = {}
+        self.completed = False
+
+    def __iter__(self) -> _SyncStreamWrapper:
+        return self
+
+    def __next__(self) -> Any:
+        if self.completed:
+            raise StopIteration
+
+        try:
+            chunk = self.context.run(next, self.iterator)
+        except StopIteration:
+            try:
+                _finish_stream_usage(
+                    self.span, self.usage_state, self.provider, self.model, self.pricing
+                )
+                self.context.run(self.span.__exit__, None, None, None)
+            except BaseException as exc:
+                self._finish_with_error(exc)
+                raise
+            self.completed = True
+            raise
+        except BaseException as exc:
+            self._finish_with_error(exc)
+            raise
+
+        try:
+            _capture_stream_usage(self.usage_state, chunk, self.provider)
+        except BaseException as exc:
+            self._finish_with_error(exc)
+            raise
+        return chunk
+
+    def _finish_with_error(self, error: BaseException) -> None:
+        if self.completed:
+            return
+        _close_sync_stream(self.response)
+        try:
+            self.context.run(
+                self.span.__exit__, type(error), error, error.__traceback__
+            )
+        finally:
+            self.completed = True
+
+    def close(self) -> None:
+        if not self.completed:
+            self._finish_with_error(RuntimeError("LLM stream closed before exhaustion"))
+
+    def __enter__(self) -> _SyncStreamWrapper:
+        return self
+
+    def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> bool:
+        if exc_val is not None:
+            self._finish_with_error(exc_val)
+        else:
+            self.close()
+        return False
+
+
+class _AsyncStreamWrapper:
+    def __init__(
+        self,
+        tracer: AgentTrace,
+        trace: Any,
+        active_stack: tuple[Any, ...],
+        span: Any,
+        response: Any,
+        iterator: Any,
+        provider: str,
+        model: str | None,
+        pricing: Mapping[str, float] | None,
+    ) -> None:
+        self.tracer = tracer
+        self.trace = trace
+        self.current_stack = active_stack
+        self.span = span
+        self.response = response
+        self.iterator = iterator
+        self.provider = provider
+        self.model = model
+        self.pricing = pricing
+        self.usage_state: dict[str, Any] = {}
+        self.completed = False
+
+    def __aiter__(self) -> _AsyncStreamWrapper:
+        return self
+
+    async def __anext__(self) -> Any:
+        if self.completed:
+            raise StopAsyncIteration
+
+        trace_token = self.tracer._current_trace.set(self.trace)
+        stack_token = self.tracer._span_stack.set(self.current_stack)
+        try:
+            try:
+                chunk = await self.iterator.__anext__()
+            except StopAsyncIteration:
+                _finish_stream_usage(
+                    self.span, self.usage_state, self.provider, self.model, self.pricing
+                )
+                self.span.__exit__(None, None, None)
+                self.completed = True
+                raise
+            except BaseException as exc:
+                await self._finish_with_error(exc)
+                raise
+
+            try:
+                _capture_stream_usage(self.usage_state, chunk, self.provider)
+            except BaseException as exc:
+                await self._finish_with_error(exc)
+                raise
+
+            self.current_stack = self.tracer._span_stack.get()
+            return chunk
+        finally:
+            self.tracer._span_stack.reset(stack_token)
+            self.tracer._current_trace.reset(trace_token)
+
+    async def _finish_with_error(self, error: BaseException) -> None:
+        if self.completed:
+            return
+        await _close_async_stream(self.response)
+        try:
+            self.span.__exit__(type(error), error, error.__traceback__)
+        finally:
+            self.completed = True
+
+    async def aclose(self) -> None:
+        if self.completed:
+            return
+        trace_token = self.tracer._current_trace.set(self.trace)
+        stack_token = self.tracer._span_stack.set(self.current_stack)
+        try:
+            await self._finish_with_error(
+                RuntimeError("LLM stream closed before exhaustion")
+            )
+        finally:
+            self.tracer._span_stack.reset(stack_token)
+            self.tracer._current_trace.reset(trace_token)
+
+    async def __aenter__(self) -> _AsyncStreamWrapper:
+        return self
+
+    async def __aexit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> bool:
+        if exc_val is not None:
+            trace_token = self.tracer._current_trace.set(self.trace)
+            stack_token = self.tracer._span_stack.set(self.current_stack)
+            try:
+                await self._finish_with_error(exc_val)
+            finally:
+                self.tracer._span_stack.reset(stack_token)
+                self.tracer._current_trace.reset(trace_token)
+        else:
+            await self.aclose()
+        return False
+
+
 def _start_sync_stream(
     tracer: AgentTrace,
     call: Callable[..., Any],
@@ -170,40 +347,9 @@ def _start_sync_stream(
         return span, response, iterator
 
     span, response, iterator = context.run(start)
-    usage_state: dict[str, Any] = {}
-
-    def stream_wrapper():
-        completed = False
-        try:
-            while True:
-                try:
-                    chunk = context.run(next, iterator)
-                except StopIteration:
-                    _finish_stream_usage(span, usage_state, provider, model, pricing)
-                    context.run(span.__exit__, None, None, None)
-                    completed = True
-                    return
-
-                _capture_stream_usage(usage_state, chunk, provider)
-                yield chunk
-        except GeneratorExit:
-            _close_sync_stream(response)
-            error = RuntimeError("LLM stream closed before exhaustion")
-            context.run(span.__exit__, type(error), error, error.__traceback__)
-            completed = True
-            raise
-        except BaseException as exc:
-            _close_sync_stream(response)
-            context.run(span.__exit__, type(exc), exc, exc.__traceback__)
-            completed = True
-            raise
-        finally:
-            if not completed:
-                _close_sync_stream(response)
-                error = RuntimeError("LLM stream closed before exhaustion")
-                context.run(span.__exit__, type(error), error, error.__traceback__)
-
-    return stream_wrapper()
+    return _SyncStreamWrapper(
+        context, span, response, iterator, provider, model, pricing
+    )
 
 
 async def _start_async_stream(
@@ -232,48 +378,17 @@ async def _start_async_stream(
         # The span stays active in active_stack, not in the caller's context.
         tracer._span_stack.set(base_stack)
 
-    usage_state: dict[str, Any] = {}
-
-    async def stream_wrapper():
-        current_stack = active_stack
-        completed = False
-        try:
-            while True:
-                trace_token = tracer._current_trace.set(trace)
-                stack_token = tracer._span_stack.set(current_stack)
-                try:
-                    try:
-                        chunk = await iterator.__anext__()
-                        _capture_stream_usage(usage_state, chunk, provider)
-                        current_stack = tracer._span_stack.get()
-                    except StopAsyncIteration:
-                        _finish_stream_usage(span, usage_state, provider, model, pricing)
-                        span.__exit__(None, None, None)
-                        completed = True
-                        return
-                    except BaseException as exc:
-                        await _close_async_stream(response)
-                        span.__exit__(type(exc), exc, exc.__traceback__)
-                        completed = True
-                        raise
-                finally:
-                    tracer._span_stack.reset(stack_token)
-                    tracer._current_trace.reset(trace_token)
-
-                yield chunk
-        finally:
-            if not completed:
-                trace_token = tracer._current_trace.set(trace)
-                stack_token = tracer._span_stack.set(current_stack)
-                try:
-                    await _close_async_stream(response)
-                    error = RuntimeError("LLM stream closed before exhaustion")
-                    span.__exit__(type(error), error, error.__traceback__)
-                finally:
-                    tracer._span_stack.reset(stack_token)
-                    tracer._current_trace.reset(trace_token)
-
-    return stream_wrapper()
+    return _AsyncStreamWrapper(
+        tracer,
+        trace,
+        active_stack,
+        span,
+        response,
+        iterator,
+        provider,
+        model,
+        pricing,
+    )
 
 
 def wrap_llm_call(
