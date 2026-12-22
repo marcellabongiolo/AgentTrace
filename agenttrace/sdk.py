@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import inspect
 import os
-from contextvars import ContextVar
+from contextvars import ContextVar, copy_context
 from functools import wraps
 from typing import Any, Callable, TypeVar, cast
 
@@ -124,9 +124,71 @@ class AgentTrace:
         return True
 
     def trace_agent(self, name: str, *, task_id: str | None = None) -> Callable[[F], F]:
-        """Decorator that records one trace around a sync or async function."""
+        """Record one trace around a function, coroutine, or generator."""
 
         def decorator(func: F) -> F:
+            if inspect.isasyncgenfunction(func):
+
+                @wraps(func)
+                async def async_generator_wrapper(*args: Any, **kwargs: Any):
+                    trace = Trace(name=name)
+                    if task_id is not None:
+                        trace.metadata["task_id"] = task_id
+                    generator = func(*args, **kwargs)
+                    current_stack: tuple[Span, ...] = ()
+                    sent_value: Any = None
+                    pending_throw: tuple[type[BaseException], BaseException, Any] | None = None
+                    finished = False
+                    try:
+                        while True:
+                            trace_token = self._current_trace.set(trace)
+                            stack_token = self._span_stack.set(current_stack)
+                            try:
+                                if pending_throw is not None:
+                                    throw_args = pending_throw
+                                    pending_throw = None
+                                    item = await generator.athrow(*throw_args)
+                                else:
+                                    item = await generator.asend(sent_value)
+                            except StopAsyncIteration:
+                                finished = True
+                                self._finish_trace(trace, trace_token, stack_token)
+                                return
+                            except BaseException as exc:
+                                try:
+                                    await generator.aclose()
+                                except BaseException:
+                                    pass
+                                finished = True
+                                self._finish_trace(trace, trace_token, stack_token, exc)
+                                raise
+
+                            current_stack = self._span_stack.get()
+                            self._span_stack.reset(stack_token)
+                            self._current_trace.reset(trace_token)
+                            try:
+                                sent_value = yield item
+                            except GeneratorExit:
+                                raise
+                            except BaseException as exc:
+                                pending_throw = (type(exc), exc, exc.__traceback__)
+                                sent_value = None
+                    finally:
+                        if not finished:
+                            trace_token = self._current_trace.set(trace)
+                            stack_token = self._span_stack.set(current_stack)
+                            close_error: BaseException = RuntimeError(
+                                "Async generator closed before exhaustion"
+                            )
+                            try:
+                                await generator.aclose()
+                            except BaseException as exc:
+                                close_error = exc
+                            finally:
+                                self._finish_trace(trace, trace_token, stack_token, close_error)
+
+                return cast(F, async_generator_wrapper)
+
             if inspect.iscoroutinefunction(func):
 
                 @wraps(func)
@@ -144,6 +206,64 @@ class AgentTrace:
                         self._finish_trace(trace, trace_token, span_stack_token, error)
 
                 return cast(F, async_wrapper)
+
+            if inspect.isgeneratorfunction(func):
+
+                @wraps(func)
+                def generator_wrapper(*args: Any, **kwargs: Any):
+                    # Keep generator ContextVar changes out of the consumer's
+                    # context between next()/send() calls.
+                    context = copy_context()
+
+                    def traced_generator():
+                        trace, trace_token, span_stack_token = self._begin_trace(name)
+                        if task_id is not None:
+                            trace.metadata["task_id"] = task_id
+                        error: BaseException | None = None
+                        try:
+                            return (yield from func(*args, **kwargs))
+                        except GeneratorExit:
+                            error = RuntimeError("Generator closed before exhaustion")
+                            raise
+                        except BaseException as exc:
+                            error = exc
+                            raise
+                        finally:
+                            self._finish_trace(trace, trace_token, span_stack_token, error)
+
+                    generator = traced_generator()
+                    exhausted = False
+                    try:
+                        try:
+                            item = context.run(next, generator)
+                        except StopIteration as stop:
+                            exhausted = True
+                            return stop.value
+
+                        while True:
+                            try:
+                                sent_value = yield item
+                            except GeneratorExit:
+                                raise
+                            except BaseException as exc:
+                                try:
+                                    item = context.run(
+                                        generator.throw, type(exc), exc, exc.__traceback__
+                                    )
+                                except StopIteration as stop:
+                                    exhausted = True
+                                    return stop.value
+                            else:
+                                try:
+                                    item = context.run(generator.send, sent_value)
+                                except StopIteration as stop:
+                                    exhausted = True
+                                    return stop.value
+                    finally:
+                        if not exhausted:
+                            context.run(generator.close)
+
+                return cast(F, generator_wrapper)
 
             @wraps(func)
             def sync_wrapper(*args: Any, **kwargs: Any) -> Any:

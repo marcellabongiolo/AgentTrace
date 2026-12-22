@@ -252,3 +252,238 @@ def test_duration_is_none_until_span_or_trace_ends():
 
     assert Span(name="active").duration is None
     assert Trace(name="active").duration is None
+
+
+
+def test_sync_generator_is_traced_during_iteration():
+    tracer = AgentTrace(auto_export=False)
+
+    @tracer.trace_agent("sync-stream", task_id="stream-task")
+    def generate():
+        with tracer.span("first-item"):
+            yield 1
+        with tracer.span("second-item"):
+            yield 2
+
+    iterator = generate()
+    assert tracer.last_trace is None
+    assert list(iterator) == [1, 2]
+
+    trace = tracer.last_trace
+    assert trace is not None
+    assert trace.name == "sync-stream"
+    assert trace.metadata["task_id"] == "stream-task"
+    assert trace.status == "ok"
+    assert {span.name for span in trace.spans} == {"first-item", "second-item"}
+    assert all(span.trace_id == trace.trace_id for span in trace.spans)
+
+
+def test_sync_generator_close_finalizes_trace_and_underlying_generator():
+    tracer = AgentTrace(auto_export=False)
+    closed = []
+
+    @tracer.trace_agent("sync-stream")
+    def generate():
+        try:
+            with tracer.span("stream-item"):
+                yield 1
+                yield 2
+        finally:
+            closed.append(True)
+
+    iterator = generate()
+    assert next(iterator) == 1
+    iterator.close()
+
+    trace = tracer.last_trace
+    assert closed == [True]
+    assert trace is not None
+    assert trace.status == "error"
+    assert trace.error == "Generator closed before exhaustion"
+    assert trace.spans[0].status == "error"
+
+
+def test_async_generator_is_traced_during_iteration():
+    tracer = AgentTrace(auto_export=False)
+
+    @tracer.trace_agent("async-stream", task_id="async-stream-task")
+    async def generate():
+        with tracer.span("first-item"):
+            yield 1
+        await asyncio.sleep(0)
+        with tracer.span("second-item"):
+            yield 2
+
+    async def collect():
+        assert tracer.last_trace is None
+        return [item async for item in generate()]
+
+    assert asyncio.run(collect()) == [1, 2]
+    trace = tracer.last_trace
+    assert trace is not None
+    assert trace.name == "async-stream"
+    assert trace.metadata["task_id"] == "async-stream-task"
+    assert trace.status == "ok"
+    assert {span.name for span in trace.spans} == {"first-item", "second-item"}
+    assert all(span.trace_id == trace.trace_id for span in trace.spans)
+
+
+def test_async_generator_close_finalizes_trace_and_underlying_generator():
+    tracer = AgentTrace(auto_export=False)
+    closed = []
+
+    @tracer.trace_agent("async-stream")
+    async def generate():
+        try:
+            with tracer.span("stream-item"):
+                yield 1
+                await asyncio.sleep(0)
+                yield 2
+        finally:
+            closed.append(True)
+
+    async def consume_one_then_close():
+        iterator = generate()
+        assert await anext(iterator) == 1
+        await iterator.aclose()
+
+    asyncio.run(consume_one_then_close())
+
+    trace = tracer.last_trace
+    assert closed == [True]
+    assert trace is not None
+    assert trace.status == "error"
+    assert trace.error == "Async generator closed before exhaustion"
+    assert trace.spans[0].status == "error"
+
+
+
+def test_sync_generator_does_not_leak_trace_context_to_consumer():
+    tracer = AgentTrace(auto_export=False)
+
+    @tracer.trace_agent("sync-stream")
+    def generate():
+        with tracer.span("stream-item"):
+            yield 1
+
+    iterator = generate()
+    assert next(iterator) == 1
+
+    outside = tracer.span("outside-generator")
+    assert outside.trace_id is None
+    assert outside.parent_id is None
+
+    iterator.close()
+    assert tracer.last_trace is not None
+
+
+def test_async_generator_does_not_leak_trace_context_to_consumer():
+    tracer = AgentTrace(auto_export=False)
+
+    @tracer.trace_agent("async-stream")
+    async def generate():
+        with tracer.span("stream-item"):
+            yield 1
+            await asyncio.sleep(0)
+            yield 2
+
+    async def consume():
+        iterator = generate()
+        assert await anext(iterator) == 1
+
+        outside = tracer.span("outside-generator")
+        assert outside.trace_id is None
+        assert outside.parent_id is None
+
+        assert await anext(iterator) == 2
+        with pytest.raises(StopAsyncIteration):
+            await anext(iterator)
+
+    asyncio.run(consume())
+    assert tracer.last_trace is not None
+    assert tracer.last_trace.status == "ok"
+
+
+def test_async_generator_with_single_item_signals_completion():
+    tracer = AgentTrace(auto_export=False)
+
+    @tracer.trace_agent("single-item-stream")
+    async def generate():
+        with tracer.span("only-item"):
+            yield "done"
+
+    async def collect():
+        return [item async for item in generate()]
+
+    assert asyncio.run(collect()) == ["done"]
+    assert tracer.last_trace is not None
+    assert tracer.last_trace.status == "ok"
+
+
+
+def test_sync_generator_preserves_send_values_and_isolates_context():
+    tracer = AgentTrace(auto_export=False)
+
+    @tracer.trace_agent("sync-handshake")
+    def generate():
+        with tracer.span("handshake"):
+            received = yield "ready"
+        yield received
+
+    iterator = generate()
+    assert next(iterator) == "ready"
+    outside = tracer.span("consumer-operation")
+    assert outside.trace_id is None
+    assert iterator.send("payload") == "payload"
+    with pytest.raises(StopIteration):
+        next(iterator)
+
+    assert tracer.last_trace is not None
+    assert tracer.last_trace.status == "ok"
+    assert tracer.last_trace.spans[0].name == "handshake"
+
+
+def test_async_generator_preserves_asend_values_and_isolates_context():
+    tracer = AgentTrace(auto_export=False)
+
+    @tracer.trace_agent("async-handshake")
+    async def generate():
+        with tracer.span("handshake"):
+            received = yield "ready"
+        yield received
+
+    async def consume():
+        iterator = generate()
+        assert await anext(iterator) == "ready"
+        outside = tracer.span("consumer-operation")
+        assert outside.trace_id is None
+        assert await iterator.asend("payload") == "payload"
+        with pytest.raises(StopAsyncIteration):
+            await anext(iterator)
+
+    asyncio.run(consume())
+    assert tracer.last_trace is not None
+    assert tracer.last_trace.status == "ok"
+    assert tracer.last_trace.spans[0].name == "handshake"
+
+
+def test_async_generator_forwards_athrow_to_source():
+    tracer = AgentTrace(auto_export=False)
+
+    @tracer.trace_agent("async-throw")
+    async def generate():
+        try:
+            yield "first"
+        except ValueError:
+            yield "handled"
+
+    async def consume():
+        iterator = generate()
+        assert await anext(iterator) == "first"
+        assert await iterator.athrow(ValueError, "injected") == "handled"
+        with pytest.raises(StopAsyncIteration):
+            await anext(iterator)
+
+    asyncio.run(consume())
+    assert tracer.last_trace is not None
+    assert tracer.last_trace.status == "ok"
